@@ -1,0 +1,2046 @@
+---
+title: "QML 2026 Data analysis report"
+author: "Group 13"
+date: 10/12/2026
+format:
+
+  pdf: default
+---
+
+|  |  |
+|------------------------------------|------------------------------------|
+| Group Project title | A re-analysis of Cuskley et al. (2019) on Cross-modal associations between colours and vowel sounds. |
+| Group members | B241251, B245980 |
+
+## Background
+
+```{r}
+#| message: false
+#| label: setup
+library(tidyverse)
+library(brms)
+library(ggdist)
+library(tidybayes)
+library(colorspace)
+library(dplyr)
+library(tibble)
+library(farver)
+library(ggplot2)
+library(posterior)
+library(plotly)
+library(bayesplot)
+```
+
+We are performing a re-analysis of a Cuskley et al. (2019) experiment which set out to examine what colours synesthete and non-synesthete members of the Dutch population associate with certain vowels. This study was already heavily based on Moos et al. (2014) and used the same stimuli as the 2014 study. Cuskley et al. aimed to replicate the findings by Moos et al. in terms of acoustic perception, examine whether categorical perception influences colour associations, and test a new measure of structural isomorphism in cross-modality. Cuskley et al. (2019) found evidence for shared colour-vowel associations in speakers of Dutch and their results aligned with those of Moos et al. (2014) for English speakers: lower vowels (higher F1 values) are darker and tend to evoke more blue and red responses. Higher vowels (higher F2 values), on the other hand, are lighter and evoke green and yellow responses. Cuskley et al. (2019) state that their findings for the differences between synesthetes and non-synesthetes are not as extreme as in Moos et al. (2014), however. 
+
+### Literature Review
+
+Synesthesia is involuntary and can occur in about a hundred different ways, though about 88% of them are of linguistic nature (Simner et al., 2006). The most studied form is of coloured graphemes, and research on linguistic synesthesia has furthered the field of language processing (Asano & Yokosawa, 2011, 2012; Simner, 2007). Cross-modal associations, on the other hand, are not automatic, although they still present a strong connection between the various sensory modalities. Cross-modal associations are usually elicited explicitly, consistent within populations, and can deviate across cultures (Dolscheid, Shayan, Majid & Casanto, 2013; Styles & Gawne, 2017). 
+
+Simner et al. (2005) tested colour-grapheme associations in English and German-speaking synesthetes and non-synesthetes. Their main finding was that synesthetes are generally more consistent in their associations as opposed to non-synesthetes, and this consistency is an aspect of synesthesia. Moos et al. (2014) looked at phoneme-colour associations, testing whether F1 and F2 are strong enough predictors of colour choices in synesthetes and non-synesthetes. They studied English speakers, and found that lower F1 values elicited greener/yellower colours, and that lower F2 values resulted in associations with red or blue. They also discovered that these associations were more extreme for synesthetes. Moos et al. (2014) concluded that there is a phoneme-colour association, specifically between vowels and colours, and that acoustics are more impactful than graphemes in these relationships. 
+
+### Research Questions/Hypotheses
+
+If there are systematic associations between speech sounds and colour, then we should observe relationships between colour choices and both the acoustic properties and phonemic categories of vowels. These relationships may also differ depending on whether participants are synaesthetes or non-synaesthetes. Based on these premises, we will assess the following hypotheses:
+
+- H1: Do F1 and F2 values predict colour choice? Does the relationship between acoustic values and colour choice vary between synesthetes and non-synesthetes?
+
+- H2: Do phoneme categories predict colour choice? Does the relationship between phoneme category and colour choice vary between synesthetes and non-synesthetes?
+
+## Methods
+
+In terms of methods, Cuskley et al. (2019) managed to recruit 1,164 participants by advertising their study in the Dutch national media. They used the same 16 vowel sounds used by Moos et al. (2014), and for the grapheme task they used the characters A-Z and numbers 0-9. The studies were all done online. Items were presented in a random order and each item was seen three times by participants. Participants chose their responses in an RGB colour picker, and then the RGB values were converted using the CIELuv space.
+
+Cuskley et al. (2019) used a frequentist approach to their data analysis, and explained many of their analyses and methods in the paper. We will complete a re-analysis using the data from Cuskley et al. (2019) using Bayesian methods. Our research questions are outlined in the previous sections. 
+
+### Open Research statement
+
+The Research Compendium of this study (including data and code) is available at <https://github.com/sarastuce/qml-final-project> The Compendium is structured thus:
+
+• The data folder contains the data from Cuskley et al. (2019).
+
+• The analysis file is submission.qmd. Running the code in this file will reproduce the analysis (note that the Bayesian model out is cached, so the Bayesian model will not be fit again when running the code).
+
+## Data
+
+### Read the data
+
+When reading the data, we used read.csv with the arguments header = TRUE and sep = “ “. By setting the header argument to TRUE, we tell RStudio that the first line in the file is headers, not data. Setting the sep argument to “ “ explains to RStudio that each column in the raw file is separated by a space. Although we initially used read_csv, this function returned the data in one column, since the github format of the raw data was not read properly by read_csv. After consulting Stack Overflow, we found that read.csv could serve as an alternative for read_csv (Heroka, 2016). After trying read.csv instead and setting the arguments as above, we were able to successfully read the data.
+
+The file vowel_data contains the colour each participant chose for a certain item. Items are either a specific combination of F1 and F2 values or a vowel category (i, ɪ, e, ø, ɛ, a, ɑ, ɔ, u ). 
+
+The file participant_data stores the synesthete status of each participant along with other information including age, self-report of synesthetes, and the consistency score for the categorisation of synesthetes used by Cuskley et al. (2019).
+
+The file stimuli_data contains the mp3 files for each item. We decided not to use it for the present reanalysis, since we are not testing the perceptions of any participants ourselves, we are only using existing data from Cuskley et al. (2019).\
+The file stimuli_properties states what item each mp3 file corresponds to (either F1 and F2 values or vowel category).
+
+Cuskley et al. (2019) provided the raw data, which requires pre-processing on our part to reach the right data frame. They did not provide the pre-processing or modelling code, which creates difficulty for replication, or in our case, reanalysis, of their study. Omitting this code does not fully follow Open Research/Science practices.\
+
+```{r}
+#| label: read-data
+
+vowel_data <- read.csv("data2/BRM_colouredvowels_voweldata.csv",
+                       header = TRUE, sep = " ")
+
+participant_data <- read.csv("data2/BRM_colouredvowels_participants.csv",
+                             header = TRUE, sep = " ")
+
+stimuli_properties <- read_tsv("data2/BRM_colouredvowels_stimuli_properties.tsv")
+
+```
+
+### Pre-processing
+
+At the moment, all of our data is scattered throughout several tables. To make it easier for us to access, we created a singular table with all of the necessary data. We decided to add all of the data to the existing vowel_data table. First, we add participant_data to our new table because we need the synesthete status for our hypotheses. We used the left_join function from the dplyr library to add participant_data ([learn-r.org](http://learn-r.org/), 2026). This function allows us to add columns to a table from the left. We wanted to organise the rows by participant, so the correct participant data would align with the participant number in vowel_data. To do so, we set the by argument to “anonid”.
+
+```{r}
+vowel_data <- vowel_data |> 
+  left_join(participant_data, by = "anonid")
+
+```
+
+Next, we need to add the stimuli_properties to the vowel_data, because it contains the F1, F2, and vowel category information that we will analyse. At the moment, vowel_data only includes item numbers (numbered 1 through 16), but it does not have the corresponding F1, F2, and vowel categories. But, stimuli_data has the item numbers and what data they represent.  In stimuli_property, an individual F1 and F2 combination and its corresponding vowel category is called a “File,” but in vowel_data they are called “item.” To join the two tables together properly, these columns need to have the same names, so we renamed the “File” column in stimuli_properties to “item” using the rename() function. 
+
+```{r}
+stimuli_properties <- stimuli_properties |> 
+  rename(item = File )
+```
+
+Now we add the data from stimuli_properties to our main vowel_data table using the left_join() function again. We use the by argument since there are thousands of entries in the data, but only 16 items. That way, we ensure that every row has the correct corresponding item information.
+
+```{r}
+vowel_data <- vowel_data |> 
+  left_join(stimuli_properties, by = "item")
+```
+
+The Cuskley et al. (2019) study had 1164 participants, which is represented by the 1164 observations in participant_data. However, they removed 34 participants, as stated in the paper, because they chose no colour for over half of the items in the task and a consistency score could not be properly calculated. So, we need to eliminate those 34 participants to ensure that we are working with exactly the same data Cuskley et al. (2019) were working with to retain consistency. To find these 34 participants, we looked at how many NAs were in the consistency column of participant_data. [is.na](http://is.na/)(consistency) checks the consistency column to see if it contains NA. sum() calculates how many instances of NA occur, and participant_NA gives this number a name. The summarise() function returns a summary with the count of the number of instances of NA in the consistency column.
+
+```{r}
+participant_data |> 
+  summarise(participant_NA = sum(is.na(consistency)))
+```
+
+The result tells us that 34 participants have NA for consistency, and we can identify and remove them from the vowel_data. We did so using the filter() function, and kept the participants that did not have NA in the consistency column. ‘!’ essentially means ‘not’; by putting it in front of [is.na](http://is.na/)(consistency) we are filtering for values that are not NA. 
+
+```{r}
+vowel_data_filt <- vowel_data |> 
+  filter(!is.na(consistency))
+```
+
+To check that we had properly deleted the 34 participants, we check using the distinct() and count() functions. We check for the number of unique participants left in the data, and expect 1130 (1164 overall participants - 34 deleted participants = 1130 remaining participants). 
+
+```{r}
+vowel_data_filt |> 
+  distinct(anonid) |> 
+  count()
+```
+
+Next, we need to convert the colours to the CIELuv format. In the original study, they convert RGB colour responses to the CIELuv space. They explain this choice because CIE spaces are based on how people perceive colour as opposed to how colour is rendered by a computer (Cuskley et al., 2019). Furthermore, CIELuv distances are shown to be more accurate in detecting synesthetes than RGB distances (Rothen et al., 2013; Eagelman et al. 2007). The L in CIELuv corresponds to lightness, the u to a green-red colour continuum, and the v to a blue-yellow continuum (Cuskley et al., 2019). To ensure consistency with the original study in terms of data, we also converted the colour format. The conversion is necessary to proceed with our re-analysis, so we sought external assistance from an LLM. This was suggested to us by our teacher, as the skills learned on our course were not sufficient to perform this conversion. 
+
+```{r}
+hex_to_luv <- function(x, suffix) {
+  
+  x <- as.character(x)
+  
+  luv <- matrix(NA_real_, nrow = length(x), ncol = 3)
+  
+  valid <- which(!is.na(x) & grepl("^#[0-9A-Fa-f]{6}$", x))
+  
+  if (length(valid) > 0) {
+    luv[valid, ] <- colorspace::coords(
+      as(colorspace::hex2RGB(x[valid]), "LUV")
+    )
+  }
+  
+  result <- as.data.frame(luv)
+  
+  names(result) <- paste0(c("L", "u", "v"), suffix)
+  
+  result
+}
+vowel_data_filt <- vowel_data_filt |>
+  bind_cols(
+    hex_to_luv(vowel_data_filt$color1, "1"),
+    hex_to_luv(vowel_data_filt$color2, "2"),
+    hex_to_luv(vowel_data_filt$color3, "3")
+  )
+```
+
+In the experiment, participants made colour associations with the same item three times. At the moment, each L, u, and v values are represented in the same row as L1, u1, v1, L2, u2, v2, and so on. This makes the table a bit confusing to read because each trial has its own column. Instead, we want each row to represent a single trial, which we can do by pivoting the data using the pivot_longer() function. Converting the data into a long format means all the trials are organised into rows, and the trial number becomes an explicit variable. 
+
+Firstly, cols = matches("\^(l\|u\|v)\[123\]\$") specifies which columns will be transformed, selecting for all columns that start with l, u, or v and end with a number between 1 and 3 (representing the trial number). The names_to = c(".value", "trial") argument tells R to divide the original column names into two pieces of information: the measurement name (l, u, or v) and the trial number (1, 2, or 3). Finally, the names_pattern = "\^(\[luv\])(\[123\])\$" argument tells R how it should identify the two parts of each column name: using the first group for measurement and the second for the trial number. Therefore, instead of having separate columns for each trial as in vowel_data (e.g. L1, L2, L3), the dataset now has a single trial column which indicates trial number and has separate columns for each Luv measurement.
+
+We do not pivot the hex colours (color1, color2, color3), however, because it is unnecessary for the present study.
+
+```{r}
+vowel_data_long <- vowel_data_filt |>
+  pivot_longer(
+    cols = matches("^(L|u|v)[123]$"),
+    names_to = c(".value", "trial"),
+    names_pattern = "^(L|u|v)([123])$"
+  )
+```
+
+For the lightness variable, L, the outcome is bounded between 0 and 100. In one of our models, we use the Zero-One Beta Inflated family, which takes values between 0 and 1, inclusive. So, we need to divide the observations of L 100 for them to work with the model.
+
+```{r}
+vowel_data_long <- vowel_data_long |>
+  mutate(L = L / 100)
+```
+
+\
+When fitting our two models, the model that used vowel category ran smoothly, but the one that used F1 and F2 did not. To solve this, we tried to scale F1 and F2 before using them in the model, because F1 and F2 are measured in Hertz and have rather large values (e.g. 400, 500, or 1,200). Larger numbers can make a model run improperly. To avoid this, we used the scale() function to make values smaller but keep them on a similar scale. This is done by subtracting the average from each value and dividing it by the standard deviation.
+
+The new values represent how far each measurement is from the average as opposed to showing the original frequency in Hz. For example, a value of 0 is a measurement that is exactly at the average, and a positive or negative value represents a measurement that is above or below the average, respectively.
+
+It is important to note that this scaling does not change the actual measurements or the differences between them, it is simply a way of expressing the information differently. We then created new columns (F1_scaled and F2_scaled) so the original F1 and F2 measurements remained unchanged. The aim was to make the model easier to fit and to improve numerical stability, while keeping the underlying relationships we want to investigate.
+
+```{r}
+vowel_data_long$F1_scaled <- as.numeric(scale(vowel_data_long$F1))
+vowel_data_long$F2_scaled <- as.numeric(scale(vowel_data_long$F2))
+```
+
+### Descriptive statistics
+
+### Summary measures
+
+\
+To analyse H1, we need the summary measures of L, u, and v for F1 and F2 values for synesthetes and non-synesthetes. 
+
+We calculated the mean and standard deviation for L, u, and v. We also used the median as recommended in the textbook because the mean can be sensitive to outliers, but the median is not (Coretta, 2026).
+
+When calculating the min and max, we did so only for u and v because L has a clear minimum of 0 and maximum of 1.
+
+```{r}
+mean_colours_F1_F2 <- vowel_data_long |>
+  group_by(F1, F2, syn_status) |>
+  summarise(
+    mean_L = round(mean(L, na.rm = TRUE), 2),
+    mean_u = round(mean(u, na.rm = TRUE), 2),
+    mean_v = round(mean(v, na.rm = TRUE), 2),
+    sd_L = round(sd(L, na.rm = TRUE), 2),
+    sd_u = round(sd(u, na.rm = TRUE), 2),
+    sd_v = round(sd(v, na.rm = TRUE), 2),
+    median_L = round(median(L, na.rm = TRUE), 2),
+    median_u = round(median(u, na.rm = TRUE), 2),
+    median_v = round(median(v, na.rm = TRUE), 2),
+  )
+
+mean_colours_F1_F2 |>
+  knitr::kable(
+    caption = "Summary statistics for CIELuv colour dimensions by F1, F2 and synesthetic status",
+    col.names = c(
+      "F1", "F2", "Synesthetic status",
+      "Mean L", "Mean u", "Mean v",
+      "SD L", "SD u", "SD v",
+      "Median L", "Median u", "Median v"
+    ),
+    align = "c"
+  )
+
+```
+
+Table 1 shows the mean, standard deviation, and median values of the CIELuv colour dimensions for the various combinations of F1 and F2 by synesthete status
+
+```{r}
+range_colours_F1_F2 <- vowel_data_long |>
+  group_by(F1, F2, syn_status) |>
+  summarise(
+    min_u = round(min(u, na.rm = TRUE), 2),
+    max_u = round(max(u, na.rm = TRUE), 2),
+    min_v = round(min(v, na.rm = TRUE), 2),
+    max_v = round(max(v, na.rm = TRUE), 2)
+  )
+
+range_colours_F1_F2 |>
+  knitr::kable(
+    caption = "Minimum and maximum CIELUV colour values by F1, F2 and synesthetic status",
+    col.names = c(
+      "F1", "F2", "Synesthetic status",
+      "Min u", "Max u", "Min v", "Max v"
+    ),
+    align = "c"
+  ) 
+```
+
+Table 2 shows the minimum and maximum u and v values for combinations of F1 and F2 by synesthete status.
+
+Now we repeat the same process for H2:
+
+```{r}
+summary_colours_vowelcat <- vowel_data_long |>
+  group_by(VowelCat, syn_status) |>
+  summarise(
+    mean_L = round(mean(L, na.rm = TRUE), 2),
+    mean_u = round(mean(u, na.rm = TRUE), 2),
+    mean_v = round(mean(v, na.rm = TRUE), 2),
+    sd_L = round(sd(L, na.rm = TRUE), 2),
+    sd_u = round(sd(u, na.rm = TRUE), 2),
+    sd_v = round(sd(v, na.rm = TRUE), 2),
+    median_L = round(median(L, na.rm = TRUE), 2),
+    median_u = round(median(u, na.rm = TRUE), 2),
+    median_v = round(median(v, na.rm = TRUE), 2),
+  )
+
+summary_colours_vowelcat |>
+  knitr::kable(
+    caption = "Summary statistics for CIELUV colour dimensions by vowel category and Synesthetic status",
+    col.names = c(
+      "Vowel Category", "Synesthetic status",
+      "Mean L", "Mean u", "Mean v",
+      "SD L", "SD u", "SD v",
+      "Median L", "Median u", "Median v"
+    ),
+    align = "c"
+  )
+```
+
+Table 3 shows the mean, standard deviation, and median values of the CIELuvcolour dimensions by vowel category and synesthete status
+
+```{r}
+range_colours_vowelcat <- vowel_data_long |>
+  group_by(VowelCat, syn_status) |>
+  summarise(
+    min_u = round(min(u, na.rm = TRUE), 2),
+    max_u = round(max(u, na.rm = TRUE), 2),
+    min_v = round(min(v, na.rm = TRUE), 2),
+    max_v = round(max(v, na.rm = TRUE), 2)
+  )
+
+range_colours_vowelcat |>
+  knitr::kable(
+    caption = "Minimum and maximum CIELUV colour values by vowel category and Synesthetic status",
+    col.names = c(
+      "Vowel Category", "Synesthetic status",
+      "Min u", "Max u", "Min v", "Max v"
+    ),
+    align = "c"
+  ) 
+```
+
+Table 4 shows the minimum and maximum u and v values for vowel category by synesthete status
+
+### Plotting
+
+In the plots, we decided to provide a visual representation of which colours had the highest associations with F1 and F2 and vowel category for synesthetes and non-synesthetes. We did so by calculating the mean of each dimension, then converting the Luv values to RGB. As an aside, you should be aware that the colours seen are not an exact match to participant data because Luv and RGB are not the same. The colours on the plot are simply there to provide a more visual understanding of the results. Additionally, L was multiplied by 100 to return it back to its original scale.
+
+```{r}
+rgb_values <- farver::convert_colour(
+  cbind(
+    L = summary_colours_vowelcat$mean_L * 100,
+    u = summary_colours_vowelcat$mean_u,
+    v = summary_colours_vowelcat$mean_v
+  ),
+  from = "luv",
+  to = "rgb"
+)
+
+summary_colours_vowelcat$mean_hex <- farver::encode_colour(rgb_values)
+```
+
+```{r}
+rgb_F1_F2 <- farver::convert_colour(
+  cbind(
+    L = mean_colours_F1_F2$mean_L * 100,
+    u = mean_colours_F1_F2$mean_u,
+    v = mean_colours_F1_F2$mean_v
+  ),
+  from = "luv",
+  to = "rgb"
+)
+
+mean_colours_F1_F2$mean_hex <- farver::encode_colour(rgb_F1_F2)
+```
+
+```{r}
+ggplot(mean_colours_F1_F2,
+       aes(x = factor(F2), y = factor(F1), fill = mean_hex)) +
+  geom_tile(colour = "white", linewidth = 0.5) +
+  scale_fill_identity() +
+  scale_x_discrete(limits = rev,  guide = guide_axis(n.dodge = 2)) +
+  scale_y_discrete(limits = rev,  guide = guide_axis(n.dodge = 2)) +
+  facet_wrap(~ syn_status) +
+  labs(
+    title = "Mean colour selections by F1 and F2 and synesthetic status",
+    x = "F2",
+    y = "F1"
+  ) +
+  theme_minimal()
+
+```
+
+Figure 1 demonstrates the mean colour selections by F1 and F2 in synesthetes (on the right) and non-synesthetes (on the left). As we can see, higher front vowels (lower F1, higher F2) are lighter and more green, showing that more participants agree on those colour associations. Backer vowels appear more purple on the plot, representing divergence between participants on colour associations. Overall, we can see that front vowels pattern together and back vowels pattern together.
+
+```{r}
+ggplot(summary_colours_vowelcat,
+       aes(x = VowelCat, y = syn_status, fill = mean_hex)) +
+  geom_tile(colour = "white", linewidth = 2) +
+  scale_fill_identity() +
+  labs(
+    title = "Mean colour selections by vowel category",
+    x = "Vowel category",
+    y = "Synesthetic status"
+  ) +
+  theme_minimal()
+```
+
+Figure 2 represents the mean colour selections by vowel category in synesthetes (on the top row) and non-synesthetes (on the bottom row). We see a more structured representation of colour associations by vowel category. We also see that synesthete participants are slightly more extreme than non-synesthete participants; where both groups chose more red colours for lower values, synesthetes’ choices were more red in this dataset, especially for ɑ. We see more associations with green for the front vowels, and similar mean values for back colours show that they pattern together as well.
+
+We need plots which show varaition. Those next three plots show the distribution of color dimensions L u and v across vowel cat with observations grouped by syntactic status (Syn and NonSyn). They allow comparison of the variation within each vowel category and the differences in colour values between syntactic and non-syntactic contexts.
+
+```{r}
+vowel_data_long |> 
+  ggplot(aes(VowelCat, u, colour = syn_status)) +
+  geom_jitter(
+    alpha = 0.15,
+    size = 0.8,
+    position = position_jitterdodge(
+      jitter.width = 0.6,
+      seed = 2836
+    )
+  )
+```
+
+Figure 3 shows the u values of the colours participants chose for each vowel category, separated by synesthetes and non-synesthetes. u represents the red-green colour dimension, where lower values are more green and higher values are more red. We see more variation in the vowels /i/ and significantly more variation in /ɔ/. Again, they appear thicker because these vowels have more observations in the data.
+
+\
+
+```{r}
+vowel_data_long |> 
+  ggplot(aes(VowelCat, L, colour = syn_status)) +
+  geom_jitter(
+    alpha = 0.15,
+    size = 0.8,
+    position = position_jitterdodge(
+      jitter.width = 0.6,
+      seed = 2836
+    )
+  )
+```
+
+Figure 4 shows the L values of the colours chosen by participants for each vowel category, separated by synesthetes and non-synesthetes. L represents lightness, where 0 is absolute blackness and 0 is white. Vowels /ɔ/ and /i/ appear thicker because there are more observations in the data for them. We also see that the two back vowels have observations that are slightly lower than the rest of the vowels.
+
+```{r}
+vowel_data_long |> 
+  ggplot(aes(VowelCat, v, colour = syn_status)) +
+  geom_jitter(
+    alpha = 0.15,
+    size = 0.8,
+    position = position_jitterdodge(
+      jitter.width = 0.6,
+      seed = 2836
+    )
+  )
+```
+
+Figure 5 shows the v values of the colours participants chose for each vowel category, separated by synesthetes and non-synesthetes. v represents the blue-yellow colour dimension, where lower values are more blue and higher values are more yellow. We see more variation in the vowels /i/ and significantly more variation in /ɔ/. Again, they appear thicker because these vowels have more observations in the data.
+
+The following plots are meant to illustrate the mean choice for each colour dimension. Importantly, they are illustrative and do not represent the actual colours, as we have not found a way to separate L, u, and v values in R and then convert them into RGB. The colours chosen for the u values, green and red, and for the v values, yellow and blue, resemble the normal scale but are not exact. 
+
+```{r}
+vowel_data_long |> 
+  ggplot(aes(F1, F2, colour = u)) +
+  geom_point(
+    alpha = 0.6,
+    size = 3
+  ) +
+  scale_colour_gradient(
+    low = "green",
+    high = "red"
+  ) +
+  facet_wrap(~ syn_status)
+```
+
+Figure 6 shows the u values of the colours chosen by participants for F1 and F2 combinations, separated by synesthetes and non-synesthetes. We see more extreme values for synesthetes in the dataset.
+
+\
+
+```{r}
+vowel_data_long |> 
+  ggplot(aes(F2, F1, colour = v)) +
+  geom_point(
+    alpha = 0.6,
+    size = 3
+  ) +
+  scale_colour_gradient(
+    low = "blue",
+    high = "yellow"
+  ) +
+  scale_x_reverse() +
+  scale_y_reverse() +
+  facet_wrap(~ syn_status)
+```
+
+\
+Figure 7 shows the v values of the colours chosen by participants for F1 and F2 combinations, separated by synesthetes and non-synesthetes. Here you can see the differences between the associations made by synesthetes and non-synesthetes  in the dataset quite clearly.
+
+\
+
+```{r}
+vowel_data_long |> 
+  ggplot(aes(F1, F2, colour = L)) +
+  geom_point(
+    alpha = 0.6,
+    size = 3
+  ) +
+  scale_colour_gradient(
+    low = "black",
+    high = "white"
+  ) +
+  facet_wrap(~ syn_status)
+```
+
+Figure 8 shows the L values of the colours chosen by participants for F1 and F2 combinations, separated by synesthetes and non-synesthetes. Lighter shades appear for higher values, whereas lower values are darker. We see more variation in the L values for non-synesthete participants in the dataset.\
+
+```{r}
+mean_dimensions_vowelcat <- vowel_data_long |>
+  group_by(VowelCat, syn_status) |>
+  summarise(
+    mean_L = mean(L, na.rm = TRUE),
+    mean_u = mean(u, na.rm = TRUE),
+    mean_v = mean(v, na.rm = TRUE),
+  )
+```
+
+```{r}
+ggplot(mean_dimensions_vowelcat,
+       aes(x = VowelCat, y = syn_status, fill = mean_L)) +
+  geom_tile(colour = "white", linewidth = 2) +
+  scale_fill_gradient(
+    low = "#000000",
+    high = "#FFFFFF"
+  ) +
+  labs(
+    title = "Mean lightness by vowel category",
+    x = "Vowel category",
+    y = "Synaesthetic status",
+    fill = "Mean L"
+  ) +
+  theme_minimal()
+```
+
+Figure 9 shows the L values of the colours chosen by participants by vowel category for synesthetes and non-synesthetes. We can see that the back vowels are the darkest, and again /i/ is extremely light, especially among synesthetes in this dataset.
+
+```{r}
+ggplot(summary_colours_vowelcat,
+       aes(x = VowelCat, y = syn_status, fill = mean_u)) +
+  geom_tile(colour = "white", linewidth = 2) +
+  scale_fill_gradient(
+    low = "green",
+    high = "red"
+  ) +
+  labs(
+    title = "Mean u by vowel category",
+    x = "Vowel category",
+    y = "Synaesthetic status",
+    fill = "Mean u"
+  ) +
+  theme_minimal()
+```
+
+Figure 10 shows the u values of the colours chosen by participants by vowel category for synesthetes and non-synesthetes. We see many similarities between synesthetes and non-synesthetes in the dataset, especially for the front vowels.
+
+```{r}
+ggplot(summary_colours_vowelcat,
+       aes(x = VowelCat, y = syn_status, fill = mean_v)) +
+  geom_tile(colour = "white", linewidth = 2) +
+  scale_fill_gradient(
+    low = "blue",
+    high = "yellow"
+  ) +
+  labs(
+    title = "Mean v by vowel category",
+    x = "Vowel category",
+    y = "Synaesthetic status",
+    fill = "Mean v"
+  ) +
+  theme_minimal()
+```
+
+Figure 11 shows the v values of the colours chosen by participants by vowel category for synesthetes and non-synesthetes. We see more variation among the two groups in the dataset, but more agreement on back vowels here.
+
+## Regression modelling
+
+For the u and v dimension, we used a Gaussian model. We understand that this may not be the most accurate family for us to use, but it is the only one that we learned about in the course that can be applied to the data. This accounts for the malalignment of our pp_check.
+
+We decided to use a Gaussian model because the outcomes for /u/ and v are continuous and can be negative and positive. It is, however, important to note that these outcomes are bounded. /u/ is contained between -83.02522 and 175.0145, and v is contained between -134.0459 and 107.3979. We believe that these variables are bounded because human perception is ultimately limited and the possible representation of colours will ultimately end. 
+
+For the L variable, we used a Zero-One Inflated Beta (ZOIB) distribution. The observations for L included 0 and 100, so we needed a model that would take variables inclusive of 0 and 100. ZOIB takes values from 0 to 1 inclusive, so we divided the observations for L by 100 to be able to use ZOIB. We explained this in the pre-processing as well.
+
+For our RQ1 we have three predictors: F1, F2, and syn_status. We also have two interactions: F1 and syn_status and F2 and syn_status. When we tried to use F1:F2 as an interaction, the model would not run, so we have omitted it. We posit that the reason for this is because the F1 and F2 values are highly correlated. 
+
+The variable syn_status is categorical; either a participant is or is not a synesthete. F1 and F2 are a bit more complicated since frequencies are usually continuous, but Cuskley et al. (2019) only had 16 possible combinations of F1 and F2.
+
+For RQ2 we have two predictors: VowelCat and syn_status, as well as one interaction: VowelCat:syn_status. VowelCat is also categorical; there are 9 vowels in the study, which have been listed previously. 
+
+The initial experiment included random effects for participant and trial, but it was unclear what they defined “trial” as. We had tried to add the random effects but as it was not covered in the course, we ultimately decided against it.
+
+It is also important to note that Cuskley et al. (2019) dropped interactions which they thought were inadequate, meaning one of their models did not have F1. We kept the interactions, however. 
+
+The original study also included random effects for participant and trial to account for variation between participants and trials. However, it was not entirely clear how the authors defined a “trial” in their analysis. We initially considered including random effects in our models but ultimately decided against this, as mixed-effects modelling was not covered in sufficient depth in our course. Consequently, our models do not account for participant-level or trial-level variation in the same way as the original study.
+
+In the original study, the authors used a model-selection procedure, dropping individual fixed effects and interactions when they did not significantly improve model fit. This was done using the `step()` function from the `lmerTest` package. Consequently, not all final models necessarily included the same predictors or interactions. For example, F1 was excluded from one of their models.
+
+In our analysis, we did not use this model-selection procedure. Instead, we retained the predictors and interactions specified in our research questions across the models, allowing us to examine the relationships between acoustic properties, phoneme categories, and colour choices, as well as how these relationships vary according to synaesthetic status.
+
+The models also differ in their response distributions and link functions. We used Gaussian models with an identity link for the CIELuv dimensions *u* and *v*, and zero-one-inflated beta (ZOIB) models with a logit link for lightness (*L*), which is bounded between 0 and 1.
+
+### Models with F1, F2 and syn_status predictors
+
+We included interaction terms to investigate whether the relationship between the predictors and colour choices differs between synesthetes and non-synesthetes. Without interactions, the model would assume that the effect of F1 and F2 (or vowel category) is the same for both groups. By including interactions, we allow these relationships to vary according to synesthetic status. This is particularly relevant to our research questions, as we want to establish not only whether acoustic properties and vowel categories predict colour choices, but also whether these associations differ between synesthetes and non-synesthetes.
+
+$$
+u \sim Gaussian(\mu, \sigma)
+$$
+
+$$
+\begin{aligned}
+\mu =\;& \beta_0 + \beta_1 \cdot F_1 + \beta_2 \cdot F_2
++ \beta_3 \cdot \mathrm{Syn} + \beta_4 \cdot F_1 \cdot \mathrm{Syn}
++ \beta_5 \cdot F_2 \cdot \mathrm{Syn}
+\end{aligned}
+$$
+
+```{r}
+vowel_bm_u1 <- brm(
+  u ~ F1 + F2 + syn_status + F2:syn_status + F1:syn_status,
+  family = gaussian,
+  data = vowel_data_long,
+  cores = 4,
+  seed = 7123,
+  file = "cache/ch-regression-u-F1-F2_final"
+)
+```
+
+$$
+v \sim Gaussian(\mu, \sigma)
+$$
+
+$$
+\begin{aligned}
+\mu =\;& \beta_0 + \beta_1 \cdot F_1 + \beta_2 \cdot F_2
++ \beta_3 \cdot \mathrm{Syn} + \beta_4 \cdot F_1 \cdot \mathrm{Syn}
++ \beta_5 \cdot F_2 \cdot \mathrm{Syn}
+\end{aligned}
+$$
+
+```{r}
+vowel_bm_v1 <- brm(
+  v ~ F1 + F2 + syn_status + F1:syn_status + F2:syn_status,
+  family = gaussian,
+  data = vowel_data_long,
+  cores = 4,
+  seed = 7123,
+  file = "cache/ch-regression-v-F1-F2_final"
+)
+```
+
+$$
+L \sim ZOIB(\mu, \phi, \alpha, \gamma)
+$$ $$
+\begin{aligned}
+\mu =\;& \beta_0 + \beta_1 \cdot F_1 + \beta_2 \cdot F_2
++ \beta_3 \cdot \mathrm{Syn} + \beta_4 \cdot F_1 \cdot \mathrm{Syn}
++ \beta_5 \cdot F_2 \cdot \mathrm{Syn}
+\end{aligned}
+$$
+
+```{r}
+vowel_bm_L1 <- brm(
+  L ~ F1_scaled + F2_scaled + syn_status +
+    F1_scaled:syn_status + F2_scaled:syn_status,
+  family = zero_one_inflated_beta(),
+  data = vowel_data_long,
+  cores = 4,
+  seed = 7123,
+  file = "cache/ch-regression-L-F1-F2_final"
+)
+```
+
+### Models with vowel category and syn_status predictors
+
+$$
+L \sim ZOIB(\mu, \phi, \alpha, \gamma)
+$$
+
+$$
+\begin{aligned}
+\mu =\;& \beta_0 + \beta_1 \cdot \mathrm{VowelCat}
++ \beta_2 \cdot \mathrm{syn\_status} + \beta_3 \cdot \mathrm{VowelCat} \cdot \mathrm{syn\_status}
+\end{aligned}
+$$
+
+```{r}
+vowel_bm_L2 <- brm(
+  L ~ VowelCat * syn_status,
+  family = zero_one_inflated_beta(),
+  data = vowel_data_long,
+  cores = 4,
+  seed = 7123,
+  file = "cache/ch-regression-L-VowelCat_final"
+)
+```
+
+$$
+u \sim Gaussian(\mu, \sigma)
+$$
+
+$$
+\begin{aligned}
+\mu =\;& \beta_0 + \beta_1 \cdot \mathrm{VowelCat}
++ \beta_2 \cdot \mathrm{syn\_status} + \beta_3 \cdot \mathrm{VowelCat} \cdot \mathrm{syn\_status}
+\end{aligned}
+$$
+
+```{r}
+vowel_bm_u2 <- brm(
+  u ~ VowelCat * syn_status,
+  family = gaussian,
+  data = vowel_data_long,
+  cores = 4,
+  seed = 7123,
+  file = "cache/ch-regression-u-VowelCat_final"
+)
+```
+
+$$
+v \sim Gaussian(\mu, \sigma)
+$$
+
+$$
+\begin{aligned}
+\mu =\;& \beta_0 + \beta_1 \cdot \mathrm{VowelCat}
++ \beta_2 \cdot \mathrm{syn\_status} + \beta_3 \cdot \mathrm{VowelCat} \cdot \mathrm{syn\_status}
+\end{aligned}
+$$
+
+```{r}
+vowel_bm_v2 <- brm(
+  v ~ VowelCat * syn_status,
+  family = gaussian,
+  data = vowel_data_long,
+  cores = 4,
+  seed = 7123,
+  file = "cache/ch-regression-v-VowelCat_final"
+)
+```
+
+## Summaries
+
+It is important to note below that the terms ‘v1’, ‘v2’, and so on do not refer to trial type, rather L,u,v1 looks at F1 and F2 values, and L,u,v2 looks at vowel category.
+
+The intercept is the predicted value of v when F1 and F2 are 0 and syn_status is at its reference level, NonSyn (non-synesthetes).
+
+F1 is the difference in outcome, the predicted value of v, for each unit increase in F1 for non-synesthetes while controlling for F2.
+
+For example, if F1 is -2, for each unit increase of F1 we would subtract 2 from the predicted value of the intercept.
+
+F2 is the difference in outcome, the predicted value for v, for each unit increase for F2 for non-synesthetes while controlling for F1.
+
+syn_statusSyn is the difference in the outcome between synesthetes and non-synesthetes, where F1 and F2 are 0. The interaction term F1:syn_statusSyn explains whether the relationship between F1 and the outcome differs depending on synesthete status, while holding F2 constant. Its coefficient represents the additional change in the effect of F1 for synesthetes compared with non-synesthetes. The term F2:syn_statusSyn explains the difference in the effect of F2 on the outcome between synesthetes and non-synethetes while holding F1 constant. The coefficient represents how much we need to add to the effect of F2 changes on non-synesthetes to achieve the effect of F2 changes on synesthetes.
+
+```{r}
+summary(vowel_bm_v1)
+```
+
+```{r}
+summary(vowel_bm_u1)
+```
+
+Although the values for the summary measures for /u/ are different, the explanation and structure for them are the same as those for v, just for u.
+
+```{r}
+summary(vowel_bm_L1)
+```
+
+In the case of vowel_bm_L1, the same logic seen above applies again, but the values here are expressed in Log Odds, because ZOIB is in logic link.
+
+For the vowel category hypothesis:
+
+```{r}
+summary(vowel_bm_v2)
+```
+
+Again, the Intercept is the intercept; the predicted mean value of v when VowelCat and syn_status are at their reference levels, a and NonSyn, respectively. The value of the reference level is 9.25.
+
+VowelCatɑ is the difference in outcome of the predicted mean value of v between vowel /ɑ/ and the reference vowel a for non-synesthetes. -6.07 represents the value we would need to apply to the intercept to get the predicted mean value of /ɑ/ for non-synesthetes
+
+VowelCate is the difference in outcome of the predicted mean value of v between vowel /e/ and the reference vowel a for non-synesthetes. Here, 10.09 is the value applied to the intercept to get the predicted mean value of e for non-synesthetes.
+
+VowelCatɛ is the difference in outcome of the predicted mean value of v between vowel /ɛ/ and the reference vowel a for non-synesthetes. Here, 3.73 is the value applied to the intercept to get the predicted mean value of ɛ for non-synesthetes.
+
+VowelCati is the difference in outcome of the predicted mean value of v between vowel /i/ and the reference vowel a for non-synesthetes. Here, 18.28 is the value applied to the intercept to get the predicted mean value of /i/ for non-synesthetes.
+
+VowelCatɪ is the difference in outcome of the predicted mean value of v between vowel /ɪ/ and the reference vowel a for non-synesthetes. Here, 10.97 is the value applied to the intercept to get the predicted mean value of /ɪ/ for non-synesthetes.
+
+VowelCatø is the difference in outcome of the predicted mean value of v between vowel /ø/ and the reference vowel a for non-synesthetes. Here, 8.73 is the value applied to the intercept to get the predicted mean value of /ø/ for non-synesthetes.
+
+VowelCatɔ is the difference in outcome of the predicted mean value of v between vowel /ɔ/ and the reference vowel a for non-synesthetes. Here, -23.11 is the value applied to the intercept to get the predicted mean value of /ɔ/ for non-synesthetes.
+
+VowelCatu is the difference in outcome of the predicted mean value of v between vowel /u/ and the reference vowel a for non-synesthetes. Here, -22.58 is the value applied to the intercept to get the predicted mean value of /u/ for non-synesthetes.
+
+syn_statusSyn is the difference in outcome between synesthetes and non-synesthetes for the reference vowel a. Adding 6.79 to the value of the reference level of non-synesthetes will give you the value of a for synesthetes.
+
+VowelCatɑ :syn_statusSyn (-1.56) is the difference in the effect of vowel /ɑ/ compared to a on the outcome between synesthetes and non-synesthetes. The coefficient of -1.56 means that the difference between /ɑ/ and /a/ is 1.56 units lower for synesthetes than for non-synthetes.
+
+VowelCate:syn_statusSyn (1.04) is the difference in the effect of vowel e compared to a on the outcome between synesthetes and non-synesthetes. Here, the difference between /e/ and /a/ is 1.04 units higher for synesthetes than for non-synesthetes.
+
+VowelCatɛ:syn_statusSyn (3.45) is the difference in the effect of vowel ɛ compared to a on the outcome between synesthetes and non-synesthetes. The difference between /ɛ/ and /a/ is 3.45 units higher for synesthetes than for non-synesthetes.
+
+VowelCati:syn_statusSyn (2.18) is the difference in the effect of vowel /i/ compared to a on the outcome between synesthetes and non-synesthetes. The difference between /i/ and /a/ is 2.18 units higher for synesthetes than for non-synesthetes.
+
+VowelCatɪ:syn_statusSyn (-0.80) is the difference in the effect of vowel ɪ compared to a on the outcome between synesthetes and non-synesthetes. The difference between /ɪ/ and /a/ is 0.80 units lower for synesthetes than for non-synesthetes.
+
+VowelCatø:syn_statusSyn (7.28) is the difference in the effect of vowel ø compared to a on the outcome between synesthetes and non-synesthetes. The difference between /ø/ and /a/ is 7.28 units higher for synesthetes than for non-synesthetes.
+
+VowelCatɔ:syn_statusSyn (-9.96) is the difference in the effect of vowel /ɔ/ compared to a on the outcome between synesthetes and non-synesthetes. The difference between /ɔ/ and /a/ is 9.96 units lower for synesthetes than for non-synesthetes.
+
+VowelCatu:syn_statusSyn (-9.15) is the difference in the effect of vowel /u/ compared to a on the outcome between synesthetes and non-synesthetes. The difference between /u/ and /a/ is 9.15 units lower for synesthetes than for non-synesthetes.
+
+```{r}
+summary(vowel_bm_u2)
+```
+
+The values that appear for the same coefficients in vowel_bm_u2 follow the same logic as those listed above for vowel_bm_v2, but for /u/ instead of /v/. We do not list them all here for the sake of brevity.
+
+```{r}
+summary(vowel_bm_L2)
+```
+
+In the case of vowel_bm_L2, the same logic seen above applies again, but the values here are expressed in Log Odds, because ZOIB is in logic link.
+
+## Model checking
+
+We assessed model fit using posterior predictive checks (`pp_check()`), and examined convergence and sampling efficiency using Rhat, bulk and tail effective sample sizes, and MCMC trace plots. The Rhat values were approximately 1, while the bulk and tail ESS values were sufficient. The trace plots suggested good mixing. The posterior predictive checks indicated some discrepancies. This was to be expected as Gaussian is rarely the right family. However, due to limitations from the course, this was the only family that would fit our outcome variables.
+
+```{r}
+pp_check(vowel_bm_u1)
+```
+
+```{r}
+pp_check(vowel_bm_v1)
+```
+
+```{r}
+pp_check(vowel_bm_L1)
+```
+
+```{r}
+pp_check(vowel_bm_L2)
+```
+
+```{r}
+pp_check(vowel_bm_u2)
+```
+
+```{r}
+pp_check(vowel_bm_v2)
+```
+
+```{r}
+mcmc_trace(vowel_bm_u1, regex_pars = "^b_|^sigma$")
+```
+
+```{r}
+mcmc_trace(vowel_bm_v1, regex_pars = "^b_|^sigma$")
+```
+
+```{r}
+mcmc_trace(vowel_bm_L1, regex_pars = "^b_")
+```
+
+```{r}
+mcmc_trace(vowel_bm_L2, regex_pars = "^b_")
+```
+
+```{r}
+mcmc_trace(vowel_bm_u2, regex_pars = "^b_|^sigma$")
+```
+
+```{r}
+mcmc_trace(vowel_bm_v2, regex_pars = "^b_|^sigma$")
+```
+
+## Draws and expected values
+
+Here, we extract the draws.
+
+```{r}
+vowel_bm_u1_draws <- as_draws_df(vowel_bm_u1)
+```
+
+```{r}
+vowel_bm_v1_draws <- as_draws_df(vowel_bm_v1)
+```
+
+```{r}
+vowel_bm_L1_draws <- as_draws_df(vowel_bm_L1)
+```
+
+```{r}
+vowel_bm_u2_draws <- as_draws_df(vowel_bm_u2)
+```
+
+```{r}
+vowel_bm_v2_draws <- as_draws_df(vowel_bm_v2)
+```
+
+```{r}
+vowel_bm_L2_draws <- as_draws_df(vowel_bm_L2)
+```
+
+## Expected values for Vowel Category models
+
+We use the epred() function instead of conditional_effects because it is more effective than calculating by hand. This calculates the expected values from the draws themselves.
+
+The epred_draws() function requires two main arguments: the model object and a new data frame to use for calculating the expected values. 
+
+The model object is vowel_bm_u2 (or v2 or L2) and the new data frame is the epred grid, which is below. This data frame should have columns for each predictor in the model, here are two columns: VowelCat and syn_status. 
+
+With categorical predictors, you simply list the levels of the predictor, as you can see.
+
+```{r}
+epred_grid <- expand_grid(
+  VowelCat = c("a", "ɑ", "e", "ɛ", "i", "ɪ", "ø", "ɔ", "u"),
+  syn_status = c("NonSyn", "Syn")
+)
+```
+
+Now we will actually calculate the expected values. vowel_bm_u2_epred is already a tibble with the expected values in the .epred column, These values are the posterior draws of the expected values. 
+
+```{r}
+vowel_bm_u2_epred <- epred_draws(
+  vowel_bm_u2,
+  newdata = epred_grid
+)
+```
+
+Next we plot the expected values:
+
+```{r}
+vowel_bm_u2_epred |>
+  ggplot(aes(x = .epred, y = VowelCat)) +
+  stat_halfeye() +
+  facet_grid(cols = vars(syn_status)) +
+  labs(
+    x = "Expected values of u",
+    y = "Vowel category"
+  )
+```
+
+Now we repeat the process for vowel_bm_v2. First we calculate the expected values:
+
+```{r}
+vowel_bm_v2_epred <- epred_draws(
+  vowel_bm_v2,
+  newdata = epred_grid
+)
+```
+
+```{r}
+vowel_bm_v2_epred |>
+  ggplot(aes(x = .epred, y = VowelCat)) +
+  stat_halfeye() +
+  facet_grid(cols = vars(syn_status)) +
+  labs(
+    x = "Expected values of v",
+    y = "Vowel category"
+  )
+```
+
+We run the same process of calculating the expected values for vowel_bm_L2. It is important to note that the L2 values are in log odds, but epred will return the values in the original scale of 0 to 100.
+
+```{r}
+vowel_bm_L2_epred <- epred_draws(
+  vowel_bm_L2,
+  newdata = epred_grid
+)
+```
+
+```{r}
+vowel_bm_L2_epred |>
+  ggplot(aes(x = .epred, y = VowelCat)) +
+  stat_halfeye() +
+  facet_grid(cols = vars(syn_status)) +
+  labs(
+    x = "Expected values of L",
+    y = "Vowel category"
+  )
+```
+
+Here, we plot using a different method to show the 50-80-95% Credible Intervals:
+
+```{r}
+vowel_bm_u2_epred |> 
+  ggplot(aes(.epred, VowelCat)) +
+  stat_interval() +
+  facet_grid(cols = vars(syn_status)) + 
+  labs(
+    x = "Expected values of u",
+    y = "Vowel category"
+  )
+```
+
+```{r}
+vowel_bm_v2_epred |> 
+  ggplot(aes(.epred, VowelCat)) +
+  stat_interval() +
+  facet_grid(cols = vars(syn_status)) +
+  labs(
+    x = "Expected values of v",
+    y = "Vowel category"
+  )
+```
+
+```{r}
+vowel_bm_L2_epred |> 
+  ggplot(aes(.epred, VowelCat)) +
+  stat_interval() +
+  facet_grid(cols = vars(syn_status)) +
+  labs(
+    x = "Expected values of L",
+    y = "Vowel category"
+  )
+```
+
+Now, we will calculate some more Credible Intervals. Below, we will calculate the difference between synesthetes and non-synesthetes for u for each vowel category:
+
+The ungroup() function removes any previous grouping structure. The function select() keeps only the variables necessary for the calculation, which are the posterior draw number (.draw), vowel category (VowelCat), synesthete status (syn_status), and the predicted values (.epred). The pivot_wider() function transforms the data so Syn and NonSyn, which were once values in the syn_status column, become two separate columns with corresponding predicted values. We must do this in order to calculate the difference between the two conditions. With mutate() the difference is then calculated by subtracting the NonSyn prediction from the Syn prediction (Syn - NonSyn) for each vowel category and posterior draw. The data is then grouped by vowel category and the summarise() function is used to calculate the mean and standard deviation of these differences. It also calculates the 50-60-70-80-95% credible intervals using the quantile2() function.
+
+```{r}
+vowel_bm_u2_epred |>
+  ungroup() |> 
+  select(.draw, VowelCat, syn_status, .epred) |>
+  pivot_wider(
+    names_from = syn_status,
+    values_from = .epred
+  ) |>
+  mutate(
+    difference = Syn - NonSyn
+  ) |>
+  group_by(VowelCat) |>
+  summarise(
+    mean = mean(difference) |> round(2),
+    sd = sd(difference) |> round(2),
+    `95%` = paste0("[", paste(quantile2(difference, c(0.025, 0.975)) |> round(), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(difference, c(0.1, 0.9)) |> round(), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(difference, c(0.15, 0.85)) |> round(), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(difference, c(0.2, 0.8)) |> round(), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(difference, c(0.25, 0.75)) |> round(), collapse = ", "), "]")
+  )|>
+  knitr::kable(
+    caption = "Posterior differences in predicted u values (Syn − NonSyn) by vowel category",
+    col.names = c("Vowel", "Mean", "SD", "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+    align = "c"
+  )
+```
+
+Then, we run the same procedure for v:
+
+```{r}
+vowel_bm_v2_epred |>
+  ungroup() |> 
+  select(.draw, VowelCat, syn_status, .epred) |>
+  pivot_wider(
+    names_from = syn_status,
+    values_from = .epred
+  ) |>
+  mutate(
+    difference = Syn - NonSyn
+  ) |>
+  group_by(VowelCat) |>
+  summarise(
+    mean = mean(difference) |> round(2),
+    sd = sd(difference) |> round(2),
+    `95%` = paste0("[", paste(quantile2(difference, c(0.025, 0.975)) |> round(), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(difference, c(0.1, 0.9)) |> round(), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(difference, c(0.15, 0.85)) |> round(), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(difference, c(0.2, 0.8)) |> round(), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(difference, c(0.25, 0.75)) |> round(), collapse = ", "), "]")
+  )|>
+  knitr::kable(
+    caption = "Posterior differences in predicted v values (Syn − NonSyn) by vowel category",
+    col.names = c("Vowel", "Mean", "SD", "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+    align = "c"
+  )
+```
+
+At 95% probability, given the 95% credible interval (CrI) of \[2, 12\], the difference in predicted v values between synesthetes and non-synesthetes for /a/ is between \[2\] and \[12\]. This suggests that, for /a/, synesthetes have higher predicted v values than non-synaesthetes. At 60% probability, given the 60% CrI of \[5, 9\], the difference in predicted v values between synesthetes and non-synesthetes for /a/ is between \[5\] and \[9\]. 
+
+For a back vowel such as /ɔ/, at 95% credibility given the 95% credible interval (CrI) of \[-5, -1\], the difference in predicted v values between synesthetes and non-synesthetes for /ɔ/ is between \[-5\] and \[-1\]. This suggests that, for /ɔ/, synesthetes have lower predicted v values than non-synaesthetes. At 60% probability, given the 60% CrI of \[-5, -1\], the difference in predicted v values between synesthetes and non-synesthetes for /a/ is between \[-5\] and \[-1\]. \
+
+And we do the same for L:
+
+```{r}
+vowel_bm_L2_epred |>
+  ungroup() |> 
+  select(.draw, VowelCat, syn_status, .epred) |>
+  pivot_wider(
+    names_from = syn_status,
+    values_from = .epred
+  ) |>
+  mutate(
+    difference = Syn - NonSyn
+  ) |>
+  group_by(VowelCat) |>
+  summarise(
+    mean = mean(difference) |> round(3),
+    sd = sd(difference) |> round(3),
+    `95%` = paste0("[", paste(quantile2(difference, c(0.025, 0.975)) |> round(3), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(difference, c(0.1, 0.9)) |> round(3), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(difference, c(0.15, 0.85)) |> round(3), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(difference, c(0.2, 0.8)) |> round(3), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(difference, c(0.25, 0.75)) |> round(3), collapse = ", "), "]")
+  )|>
+  knitr::kable(
+    caption = "Posterior differences in predicted L values (Syn − NonSyn) by vowel category",
+    col.names = c("Vowel", "Mean", "SD", "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+    align = "c"
+  )
+```
+
+At 95% probability, given the 95% credible interval (CrI) of \[0.001, 0.028\], the difference in predicted L values between synesthetes and non-synesthetes for /a/ is between \[0.001\] and \[0.028\]. This suggests that, for /a/, synesthetes have higher predicted L values than non-synaesthetes. At 60% probability, given the 60% CrI of \[0.009, 0.02\], the difference in predicted L values between synesthetes and non-synesthetes for /a/ is between \[0.009\] and \[0.02\]. 
+
+For a back vowel such as /ɔ/, at 95% credibility given the 95% credible interval (CrI) of \[-0.024, -0.012\], the difference in predicted L values between synesthetes and non-synesthetes for /ɔ/ is between \[-0.024\] and \[-0.012\]. This suggests that, for /ɔ/, synesthetes have lower predicted L values than non-synaesthetes. At 60% probability, given the 60% CrI of \[-0.02, -0.015\], the difference in predicted L values between synesthetes and non-synesthetes for /a/ is between \[-0.02\] and \[-0.015\]. 
+
+We can continue to apply the same logic for the rest of the vowels. 
+
+Here we have a summary table of the posterior expected values for each combination of VowelCat and syn_status. We have the mean, the standard deviation, and multiple credible intervals.
+
+```{r}
+vowel_bm_L2_tab <- vowel_bm_L2_epred |>
+  group_by(VowelCat, syn_status) |>
+  summarise(
+    mean = mean(.epred),
+    sd = sd(.epred),
+    `95%` = paste0("[", paste(quantile2(.epred, c(0.025, 0.975)) |> round(2), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(.epred, c(0.1, 0.9)) |> round(2), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(.epred, c(0.15, 0.85)) |> round(2), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(.epred, c(0.2, 0.8)) |> round(2), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(.epred, c(0.25, 0.75)) |> round(2), collapse = ", "), "]")
+  )
+
+knitr::kable(
+  vowel_bm_L2_tab,
+  caption = "Posterior expected L by vowel category and synesthetic status",
+  col.names = c("Vowel", "Synaesthetic status", "Mean", "SD", "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+  align = "c"
+)
+
+```
+
+The posterior expected L value for synaesthetes when vowel category was /a/ was \[0.6101296\] (95% CrI: \[0.6, 0.62\]). For non-synaesthetes hearing the same vowel category, the posterior expected L value was \[0.5953326\] (95% CrI: \[0.59, 0.6\]).
+
+For /i/, the posterior expected L value was \[0.7186345\] (95% CrI: \[0.71, 0.72\]) for synaesthetes and \[0.6712887\] (95% CrI: \[0.67, 0.68\]) for non-synaesthetes.
+
+Overall, synesthetes have a higher L value than non-synesthetes, so they are choosing lighter colours. 
+
+Here is the summary table for u:
+
+```{r}
+vowel_bm_u2_tab <- vowel_bm_u2_epred |>
+  group_by(VowelCat, syn_status) |>
+  summarise(
+    mean = mean(.epred),
+    sd = sd(.epred),
+    `95%` = paste0("[", paste(quantile2(.epred, c(0.025, 0.975)) |> round(2), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(.epred, c(0.1, 0.9)) |> round(2), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(.epred, c(0.15, 0.85)) |> round(2), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(.epred, c(0.2, 0.8)) |> round(2), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(.epred, c(0.25, 0.75)) |> round(2), collapse = ", "), "]")
+  )
+
+knitr::kable(
+  vowel_bm_u2_tab,
+  caption = "Posterior expected u by vowel category and synesthetic status",
+  col.names = c("Vowel", "Synaesthetic status", "Mean", "SD", "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+  align = "c"
+)
+```
+
+The posterior expected u value for synaesthetes when vowel category was /a/ was \[21.190282\] (95% CrI: \[17.81, 24.53\]). For non-synaesthetes hearing the same vowel category, the posterior expected u value was \[19.555428\] (95% CrI: \[17.29, 21.79\]).
+
+For /i/, the posterior expected u value was \[2.556846\] (95% CrI: \[0.65, 4.41\]) for synaesthetes and \[4.143502\] (95% CrI: \[2.86, 5.43\]) for non-synaesthetes.
+
+Synesthetes tended to choose more extreme than non-synesthetes; where non-synesthetes would choose red colours, such as for /a/, synesthetes would choose even redder colours. Or for /i/, synesthetes chose greener (lower) than non-synesthetes.
+
+Here is the summary table for v:
+
+```{r}
+vowel_bm_v2_tab <- vowel_bm_v2_epred |>
+  group_by(VowelCat, syn_status) |>
+  summarise(
+    mean = mean(.epred),
+    sd = sd(.epred),
+    `95%` = paste0("[", paste(quantile2(.epred, c(0.025, 0.975)) |> round(2), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(.epred, c(0.1, 0.9)) |> round(2), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(.epred, c(0.15, 0.85)) |> round(2), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(.epred, c(0.2, 0.8)) |> round(2), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(.epred, c(0.25, 0.75)) |> round(2), collapse = ", "), "]")
+  )
+
+knitr::kable(
+  vowel_bm_v2_tab,
+  caption = "Posterior expected v by vowel category and synesthetic status",
+  col.names = c("Vowel", "Synaesthetic status", "Mean", "SD", "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+  align = "c"
+)
+```
+
+The posterior expected v value for synaesthetes when vowel category was /a/ was \[16.043604\] (95% CrI: \[12.19, 19.88\]). For non-synaesthetes hearing the same vowel category, the posterior expected v value was \[9.250639\] (95% CrI: \[6.65, 11.78\]).
+
+For /i/, the posterior expected v value was \[36.506423\] (95% CrI: \[34.39, 38.7\]) for synaesthetes and \[27.528851\] (95% CrI: \[25.99, 29.05\]) for non-synaesthetes.
+
+Here, there was more variation between synesthetes and non-synesthetes in colour choices on the blue-yellow continuum.
+
+The b_VowelCatɑ:syn_statusSyn coefficient is an estimate of the difference of the predicted u2 between Syn and NonSyn for vowel /ɑ/ compared with the reference vowel category. We can thus estimate the uncertainty of this difference by calculating the Credible Intervals of the coefficient. This can allow us to examine if the difference between Syn and NonSyn is larger or smaller for vowel /ɑ/ than for the reference value, as well as how certain we are about this interaction effect. We did this for every interaction and dimension.
+
+```{r}
+vowel_bm_u2_draws |>
+  summarise(
+    mean = mean(`b_VowelCatɑ:syn_statusSyn`) |> round(2),
+    sd = sd(`b_VowelCatɑ:syn_statusSyn`) |> round(2),
+    `95%` = paste0("[", paste(quantile2(`b_VowelCatɑ:syn_statusSyn`, c(0.025, 0.975)) |> round(2), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(`b_VowelCatɑ:syn_statusSyn`, c(0.1, 0.9)) |> round(2), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(`b_VowelCatɑ:syn_statusSyn`, c(0.15, 0.85)) |> round(2), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(`b_VowelCatɑ:syn_statusSyn`, c(0.2, 0.8)) |> round(2), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(`b_VowelCatɑ:syn_statusSyn`, c(0.25, 0.75)) |> round(2), collapse = ", "), "]")
+  ) |> knitr::kable(
+    caption = "Posterior summary of the interaction coefficient for vowel ɑ and synaesthetic status for the u dimension",
+    col.names = c("Mean", "SD", "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+    align = "c"
+  )
+```
+
+```{r}
+vowel_bm_u2_draws |>
+  summarise(
+    mean = mean(`b_VowelCate:syn_statusSyn`) |> round(2),
+    sd = sd(`b_VowelCate:syn_statusSyn`) |> round(2),
+    `95%` = paste0("[", paste(quantile2(`b_VowelCate:syn_statusSyn`, c(0.025, 0.975)) |> round(2), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(`b_VowelCate:syn_statusSyn`, c(0.1, 0.9)) |> round(2), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(`b_VowelCate:syn_statusSyn`, c(0.15, 0.85)) |> round(2), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(`b_VowelCate:syn_statusSyn`, c(0.2, 0.8)) |> round(2), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(`b_VowelCate:syn_statusSyn`, c(0.25, 0.75)) |> round(2), collapse = ", "), "]")
+  )|> knitr::kable(
+    caption = "Posterior summary of the interaction coefficient for vowel e and synaesthetic status for the u dimension",
+    col.names = c("Mean", "SD", "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+    align = "c"
+  )
+```
+
+```{r}
+vowel_bm_u2_draws |>
+  summarise(
+    mean = mean(`b_VowelCatɛ:syn_statusSyn`) |> round(2),
+    sd = sd(`b_VowelCatɛ:syn_statusSyn`) |> round(2),
+    `95%` = paste0("[", paste(quantile2(`b_VowelCatɛ:syn_statusSyn`, c(0.025, 0.975)) |> round(2), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(`b_VowelCatɛ:syn_statusSyn`, c(0.1, 0.9)) |> round(2), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(`b_VowelCatɛ:syn_statusSyn`, c(0.15, 0.85)) |> round(2), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(`b_VowelCatɛ:syn_statusSyn`, c(0.2, 0.8)) |> round(2), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(`b_VowelCatɛ:syn_statusSyn`, c(0.25, 0.75)) |> round(2), collapse = ", "), "]")
+  )|> knitr::kable(
+    caption = "Posterior summary of the interaction coefficient for vowel ɛ and synaesthetic status for the u dimension",
+    col.names = c("Mean", "SD", "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+    align = "c"
+  )
+```
+
+```{r}
+vowel_bm_u2_draws |>
+  summarise(
+    mean = mean(`b_VowelCati:syn_statusSyn`) |> round(2),
+    sd = sd(`b_VowelCati:syn_statusSyn`) |> round(2),
+    `95%` = paste0("[", paste(quantile2(`b_VowelCati:syn_statusSyn`, c(0.025, 0.975)) |> round(2), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(`b_VowelCati:syn_statusSyn`, c(0.1, 0.9)) |> round(2), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(`b_VowelCati:syn_statusSyn`, c(0.15, 0.85)) |> round(2), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(`b_VowelCati:syn_statusSyn`, c(0.2, 0.8)) |> round(2), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(`b_VowelCati:syn_statusSyn`, c(0.25, 0.75)) |> round(2), collapse = ", "), "]")
+  )|> knitr::kable(
+    caption = "Posterior summary of the interaction coefficient for vowel i and synaesthetic status for the u dimension",
+    col.names = c("Mean", "SD", "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+    align = "c"
+  )
+```
+
+```{r}
+vowel_bm_u2_draws |>
+  summarise(
+    mean = mean(`b_VowelCatɪ:syn_statusSyn`) |> round(2),
+    sd = sd(`b_VowelCatɪ:syn_statusSyn`) |> round(2),
+    `95%` = paste0("[", paste(quantile2(`b_VowelCatɪ:syn_statusSyn`, c(0.025, 0.975)) |> round(2), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(`b_VowelCatɪ:syn_statusSyn`, c(0.1, 0.9)) |> round(2), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(`b_VowelCatɪ:syn_statusSyn`, c(0.15, 0.85)) |> round(2), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(`b_VowelCatɪ:syn_statusSyn`, c(0.2, 0.8)) |> round(2), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(`b_VowelCatɪ:syn_statusSyn`, c(0.25, 0.75)) |> round(2), collapse = ", "), "]")
+  )|> knitr::kable(
+    caption = "Posterior summary of the interaction coefficient for vowel ɪ and synaesthetic status for the u dimension",
+    col.names = c("Mean", "SD", "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+    align = "c"
+  )
+```
+
+```{r}
+vowel_bm_u2_draws |>
+  summarise(
+    mean = mean(`b_VowelCatø:syn_statusSyn`) |> round(2),
+    sd = sd(`b_VowelCatø:syn_statusSyn`) |> round(2),
+    `95%` = paste0("[", paste(quantile2(`b_VowelCatø:syn_statusSyn`, c(0.025, 0.975)) |> round(2), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(`b_VowelCatø:syn_statusSyn`, c(0.1, 0.9)) |> round(2), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(`b_VowelCatø:syn_statusSyn`, c(0.15, 0.85)) |> round(2), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(`b_VowelCatø:syn_statusSyn`, c(0.2, 0.8)) |> round(2), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(`b_VowelCatø:syn_statusSyn`, c(0.25, 0.75)) |> round(2), collapse = ", "), "]")
+  )|> knitr::kable(
+    caption = "Posterior summary of the interaction coefficient for vowel ø and synaesthetic status for the u dimension",
+    col.names = c("Mean", "SD", "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+    align = "c"
+  )
+```
+
+```{r}
+vowel_bm_u2_draws |>
+  summarise(
+    mean = mean(`b_VowelCatɔ:syn_statusSyn`) |> round(2),
+    sd = sd(`b_VowelCatɔ:syn_statusSyn`) |> round(2),
+    `95%` = paste0("[", paste(quantile2(`b_VowelCatɔ:syn_statusSyn`, c(0.025, 0.975)) |> round(2), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(`b_VowelCatɔ:syn_statusSyn`, c(0.1, 0.9)) |> round(2), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(`b_VowelCatɔ:syn_statusSyn`, c(0.15, 0.85)) |> round(2), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(`b_VowelCatɔ:syn_statusSyn`, c(0.2, 0.8)) |> round(2), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(`b_VowelCatɔ:syn_statusSyn`, c(0.25, 0.75)) |> round(2), collapse = ", "), "]")
+  )|> knitr::kable(
+    caption = "Posterior summary of the interaction coefficient for vowel ɔ and synaesthetic status for the u dimension",
+    col.names = c("Mean", "SD", "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+    align = "c"
+  )
+```
+
+```{r}
+vowel_bm_u2_draws |>
+  summarise(
+    mean = mean(`b_VowelCatu:syn_statusSyn`) |> round(2),
+    sd = sd(`b_VowelCatu:syn_statusSyn`) |> round(2),
+    `95%` = paste0("[", paste(quantile2(`b_VowelCatu:syn_statusSyn`, c(0.025, 0.975)) |> round(2), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(`b_VowelCatu:syn_statusSyn`, c(0.1, 0.9)) |> round(2), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(`b_VowelCatu:syn_statusSyn`, c(0.15, 0.85)) |> round(2), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(`b_VowelCatu:syn_statusSyn`, c(0.2, 0.8)) |> round(2), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(`b_VowelCatu:syn_statusSyn`, c(0.25, 0.75)) |> round(2), collapse = ", "), "]")
+  )|> knitr::kable(
+    caption = "Posterior summary of the interaction coefficient for vowel u and synaesthetic status for the u dimension",
+    col.names = c("Mean", "SD", "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+    align = "c"
+  )
+```
+
+For the other two dimensions: L and v, we create a function so to make this code more compact and readable.
+
+```{r}
+summarise_interaction <- function(draws, coefficient, vowel, dimension) {
+  draws |>
+    summarise(
+      Vowel = vowel,
+      Dimension = dimension,
+      Mean = round(mean(.data[[coefficient]]), 2),
+      SD = round(sd(.data[[coefficient]]), 2),
+      `95% CrI` = paste0("[", paste(quantile2(.data[[coefficient]], c(0.025, 0.975)) |> round(2), collapse = ", "), "]"),
+      `80% CrI` = paste0("[", paste(quantile2(.data[[coefficient]], c(0.1, 0.9)) |> round(2), collapse = ", "), "]"),
+      `70% CrI` = paste0("[", paste(quantile2(.data[[coefficient]], c(0.15, 0.85)) |> round(2), collapse = ", "), "]"),
+      `60% CrI` = paste0("[", paste(quantile2(.data[[coefficient]], c(0.2, 0.8)) |> round(2), collapse = ", "), "]"),
+      `50% CrI` = paste0("[", paste(quantile2(.data[[coefficient]], c(0.25, 0.75)) |> round(2), collapse = ", "), "]")
+    )
+}
+```
+
+And we then apply it to all vowel categories and put it in a table for the both the v and L dimensions.
+
+```{r}
+interaction_table <- bind_rows(
+  summarise_interaction(vowel_bm_v2_draws, "b_VowelCatɑ:syn_statusSyn", "ɑ", "v"),
+  summarise_interaction(vowel_bm_v2_draws, "b_VowelCate:syn_statusSyn", "e", "v"),
+  summarise_interaction(vowel_bm_v2_draws, "b_VowelCatɛ:syn_statusSyn", "ɛ", "v"),
+  summarise_interaction(vowel_bm_v2_draws, "b_VowelCati:syn_statusSyn", "i", "v"),
+  summarise_interaction(vowel_bm_v2_draws, "b_VowelCatɪ:syn_statusSyn", "ɪ", "v"),
+  summarise_interaction(vowel_bm_v2_draws, "b_VowelCatø:syn_statusSyn", "ø", "v"),
+  summarise_interaction(vowel_bm_v2_draws, "b_VowelCatɔ:syn_statusSyn", "ɔ", "v"),
+  summarise_interaction(vowel_bm_u2_draws, "b_VowelCatu:syn_statusSyn", "u", "v")
+)
+interaction_table |>
+  knitr::kable(
+    caption = "Posterior summaries of vowel category × synaesthetic status interaction coefficients",
+    align = "c"
+  )
+```
+
+For the vowel /ɔ/, the mean interaction coefficient was -9.96, with a 95% CrI of \[-15.04, -4.92\]. This suggests that the difference in predicted v values between synesthetes and non-synesthetes for /ɔ/ is approximately 9.96 units lower than the corresponding difference for the reference vowel /a/. Since the 95% CrI does not include zero, there is relatively strong evidence for a negative interaction.
+
+For /ø/, the mean interaction coefficient was 7.28, with a 95% CrI of \[0.60, 13.95\]. This suggests that the difference between synesthetes and non-synesthetes is approximately 7.28 units higher for /ø/ than for /a/. The 95% CrI is entirely positive, suggesting a positive interaction.
+
+For /ɛ/, the mean interaction coefficient was 3.45, with a 95% CrI of \[-3.06, 9.96\]. Although the mean suggests a positive interaction, the 95% CrI includes zero. Therefore, we are uncertain about the direction of this interaction.
+
+For the remaining vowels (/ɑ/, /e/, /i/, /ɪ/ and /u/), the 95% credible intervals also include zero. This means that, although their posterior means suggest either positive or negative interactions, there is considerable uncertainty about the direction of these differences.
+
+```{r}
+interaction_table <- bind_rows(
+  summarise_interaction(vowel_bm_L2_draws, "b_VowelCatɑ:syn_statusSyn", "ɑ", "L"),
+  summarise_interaction(vowel_bm_L2_draws, "b_VowelCate:syn_statusSyn", "e", "L"),
+  summarise_interaction(vowel_bm_L2_draws, "b_VowelCatɛ:syn_statusSyn", "ɛ", "L"),
+  summarise_interaction(vowel_bm_L2_draws, "b_VowelCati:syn_statusSyn", "i", "L"),
+  summarise_interaction(vowel_bm_L2_draws, "b_VowelCatɪ:syn_statusSyn", "ɪ", "L"),
+  summarise_interaction(vowel_bm_L2_draws, "b_VowelCatø:syn_statusSyn", "ø", "L"),
+  summarise_interaction(vowel_bm_L2_draws, "b_VowelCatɔ:syn_statusSyn", "ɔ", "L"),
+  summarise_interaction(vowel_bm_L2_draws, "b_VowelCatu:syn_statusSyn", "u", "L")
+)
+
+interaction_table |>
+  knitr::kable(
+    caption = "Posterior summaries of vowel category × synaesthetic status interaction coefficients",
+    align = "c"
+  )
+```
+
+For /ɑ/, the mean interaction coefficient was -0.11, with a 95% CrI of \[-0.19, -0.03\]. This suggests that the difference in predicted L values between synesthetes and non-synesthetes is approximately 0.11 lower for /ɑ/ than for the reference vowel /a/. Since the 95% CrI does not include zero, there is relatively strong evidence for a negative interaction.
+
+For /i/, the mean interaction coefficient was 0.16, with a 95% CrI of \[0.10, 0.23\]. This suggests that the difference between the two groups is approximately 0.16 higher for /i/ than for /a/. The 95% CrI is entirely positive, indicating a positive interaction.
+
+Similarly, /ø/ shows a positive interaction, with a mean of 0.22 and a 95% CrI of \[0.14, 0.30\]. This is the largest positive interaction in the table.
+
+In contrast, /ɔ/ shows a negative interaction, with a mean of -0.13 and a 95% CrI of \[-0.20, -0.07\]. This suggests that the difference between the groups is considerably lower for /ɔ/ than for the reference vowel.
+
+For /e/, /ɛ/, /ɪ/ and /u/, the 95% CrIs either include zero or reach zero. This means that there is more uncertainty about the direction of these interactions, although their posterior means suggest positive or negative differences.
+
+## Expected values for F1/F2 models.
+
+Here we model some conditional effects.
+
+```{r}
+conditional_effects(vowel_bm_u1, "F1", conditions = list(syn_status = "Syn"))
+```
+
+```{r}
+conditional_effects(vowel_bm_u1, "F1", conditions = list(syn_status = "NonSyn"))
+```
+
+```{r}
+conditional_effects(vowel_bm_u1, "F2", conditions = list(syn_status = "Syn"))
+```
+
+```{r}
+conditional_effects(vowel_bm_u1, "F2", conditions = list(syn_status = "NonSyn"))
+
+```
+
+```{r}
+conditional_effects(vowel_bm_v1, "F1", conditions = list(syn_status = "Syn"))
+```
+
+```{r}
+conditional_effects(vowel_bm_v1, "F1", conditions = list(syn_status = "NonSyn"))
+```
+
+```{r}
+conditional_effects(vowel_bm_v1, "F2", conditions = list(syn_status = "Syn"))
+```
+
+```{r}
+conditional_effects(vowel_bm_v1, "F2", conditions = list(syn_status = "NonSyn"))
+
+```
+
+However, it is more convenient to use epred() as described above.
+
+We first generate values of F1 and F2 on their original scale, using their observed minimum and maximum values. This makes the prediction grid easier to interpret, as the values are expressed in Hz rather than standardised units. We then scale these values using the same means and standard deviations as in the original dataset, because the model was fitted using scaled F1 and F2 predictors. This allows us to calculate expected values at meaningful acoustic frequencies while ensuring that the new data are in the format expected by the model.
+
+```{r}
+epred_grid_2 <- expand_grid(
+  F1 = seq(222, 767, length.out = 10),
+  F2 = seq(445, 2365, length.out = 10),
+  syn_status = c("NonSyn", "Syn")
+) 
+```
+
+```{r}
+epred_grid_2_L <- expand_grid(
+  F1 = seq(min(vowel_data_long$F1, na.rm = TRUE),
+           max(vowel_data_long$F1, na.rm = TRUE),
+           length.out = 10),
+  F2 = seq(min(vowel_data_long$F2, na.rm = TRUE),
+           max(vowel_data_long$F2, na.rm = TRUE),
+           length.out = 10),
+  syn_status = c("NonSyn", "Syn")
+) |>
+  mutate(
+    F1_scaled = (F1 - mean(vowel_data_long$F1, na.rm = TRUE)) /
+      sd(vowel_data_long$F1, na.rm = TRUE),
+    F2_scaled = (F2 - mean(vowel_data_long$F2, na.rm = TRUE)) /
+      sd(vowel_data_long$F2, na.rm = TRUE)
+  )
+```
+
+```{r}
+vowel_bm_u1_epred <- epred_draws(
+  vowel_bm_u1,
+  epred_grid_2,
+)
+
+vowel_bm_u1_epred
+
+
+
+```
+
+```{r}
+vowel_bm_L1_epred <- epred_draws(
+  vowel_bm_L1,
+  epred_grid_2_L,
+)
+
+vowel_bm_L1_epred
+```
+
+```{r}
+vowel_bm_v1_epred <- epred_draws(
+  vowel_bm_v1,
+  epred_grid_2,
+)
+
+vowel_bm_v1_epred
+
+```
+
+```{r}
+vowel_bm_u1_epred_summary <- vowel_bm_u1_epred |>
+  group_by(.row, F1, F2, syn_status) |>
+  summarise(
+    mean = mean(.epred),
+  ) 
+
+
+
+```
+
+```{r}
+vowel_bm_L1_epred_summary <- vowel_bm_L1_epred |>
+  group_by(.row, F1, F2, syn_status) |>
+  summarise(
+    mean = mean(.epred),
+  ) 
+```
+
+```{r}
+vowel_bm_v1_epred_summary <- vowel_bm_v1_epred |>
+  group_by(.row, F1, F2, syn_status) |>
+  summarise(
+    mean = mean(.epred),
+  ) 
+
+```
+
+```{r}
+vowel_bm_u1_epred_summary |>
+  plot_ly(
+    x = ~F1,
+    y = ~F2,
+    z = ~mean,
+    color = ~syn_status,
+    colors = c("purple", "brown"),
+    symbol = ~syn_status,
+    symbols = c("circle", "diamond"),
+    type = "scatter3d",
+    mode = "markers",
+    marker = list(
+      size = 5,
+      opacity = 0.8
+    )
+  )
+```
+
+```{r}
+vowel_bm_v1_epred_summary |>
+  plot_ly(
+    x = ~F1,
+    y = ~F2,
+    z = ~mean,
+    color = ~syn_status,
+    colors = c("purple", "brown"),
+    symbol = ~syn_status,
+    symbols = c("circle", "diamond"),
+    type = "scatter3d",
+    mode = "markers",
+    marker = list(
+      size = 5,
+      opacity = 0.8
+    )
+  )
+```
+
+```{r}
+vowel_bm_L1_epred_summary |>
+  plot_ly(
+    x = ~F1,
+    y = ~F2,
+    z = ~mean,
+    color = ~syn_status,
+    colors = c("purple", "brown"),
+    symbol = ~syn_status,
+    symbols = c("circle", "diamond"),
+    type = "scatter3d",
+    mode = "markers",
+    marker = list(
+      size = 5,
+      opacity = 0.8
+    )
+  )
+```
+
+```{r}
+epred_grid_3 <- expand_grid(
+  F2 = seq(min(vowel_data_long$F2),
+           max(vowel_data_long$F2),
+           length.out = 5),
+  F1 = seq(min(vowel_data_long$F1),
+           max(vowel_data_long$F1),
+           length.out = 15),
+  syn_status = c("NonSyn", "Syn")
+)
+
+epred_grid_3_L <- expand_grid(
+  F2 = seq(
+    min(vowel_data_long$F2),
+    max(vowel_data_long$F2),
+    length.out = 5
+  ),
+  F1 = seq(
+    min(vowel_data_long$F1),
+    max(vowel_data_long$F1),
+    length.out = 15
+  ),
+  syn_status = c("NonSyn", "Syn")
+) |>
+  mutate(
+    F2_scaled = (F2 - mean(vowel_data_long$F2)) /
+      sd(vowel_data_long$F2),
+    F1_scaled = (F1 - mean(vowel_data_long$F1)) /
+      sd(vowel_data_long$F1)
+  )
+
+```
+
+```{r}
+vowel_bm_u1_epred_3 <- epred_draws(
+  vowel_bm_u1,
+  epred_grid_3
+)
+
+vowel_bm_u1_epred_3
+```
+
+```{r}
+vowel_bm_v1_epred_3 <- epred_draws(
+  vowel_bm_v1,
+  epred_grid_3
+)
+
+vowel_bm_v1_epred_3
+```
+
+```{r}
+vowel_bm_L1_epred_3 <- epred_draws(
+  vowel_bm_L1,
+  epred_grid_3_L
+)
+
+vowel_bm_L1_epred_3
+```
+
+```{r}
+vowel_bm_u1_epred_3_summary <- vowel_bm_u1_epred_3 |> 
+  group_by(.row, F1, F2, syn_status) |> 
+  mutate(
+    mean = mean(.epred),
+    lo = quantile2(.epred, probs = 0.05),
+    hi = quantile2(.epred, probs = 0.95)
+  )
+vowel_bm_u1_epred_3_summary
+```
+
+ii
+
+```{r}
+vowel_bm_v1_epred_3_summary <- vowel_bm_v1_epred_3 |> 
+  group_by(.row, F1, F2, syn_status) |> 
+  mutate(
+    mean = mean(.epred),
+    lo = quantile2(.epred, probs = 0.05),
+    hi = quantile2(.epred, probs = 0.95)
+  )
+vowel_bm_v1_epred_3_summary
+```
+
+```{r}
+vowel_bm_L1_epred_3_summary <- vowel_bm_L1_epred_3 |> 
+  group_by(.row, F1_scaled, F2_scaled, syn_status) |> 
+  mutate(
+    mean = mean(.epred),
+    lo = quantile2(.epred, probs = 0.05),
+    hi = quantile2(.epred, probs = 0.95)
+  )
+vowel_bm_L1_epred_3_summary
+```
+
+```{r}
+vowel_bm_u1_epred_3_summary |> 
+  mutate(
+    F2 = factor(F2)
+  ) |>
+  ggplot(aes(F1, mean)) +
+  geom_ribbon(aes(ymin = lo, ymax = hi, fill = F2), alpha = 0.4) +
+  geom_line(aes(colour = F2), linewidth = 1) +
+  facet_wrap(~ syn_status) +
+  labs(
+    x = "F1",
+    y = "Expected values of u1",
+    fill = "F2",
+    colour = "F2"
+  )
+```
+
+```{r}
+vowel_bm_v1_epred_3_summary |> 
+  mutate(
+    F2 = factor(F2)
+  ) |>
+  ggplot(aes(F1, mean)) +
+  geom_ribbon(aes(ymin = lo, ymax = hi, fill = F2), alpha = 0.4) +
+  geom_line(aes(colour = F2), linewidth = 1) +
+  facet_wrap(~ syn_status) +
+  labs(
+    x = "F1",
+    y = "Expected values of v1",
+    fill = "F2",
+    colour = "F2"
+  )
+```
+
+```{r}
+vowel_bm_L1_epred_3_summary |> 
+  mutate(
+    F2 = factor(F2)
+  ) |>
+  ggplot(aes(F1, mean)) +
+  geom_ribbon(aes(ymin = lo, ymax = hi, fill = F2), alpha = 0.4) +
+  geom_line(aes(colour = F2), linewidth = 1) +
+  facet_wrap(~ syn_status) +
+  labs(
+    x = "F1",
+    y = "Expected values of L1",
+    fill = "F2",
+    colour = "F2"
+  )
+```
+
+```{r}
+
+```
+
+```{r}
+vowel_bm_u1_epred_3 |>
+  ungroup() |>
+  select(.draw, F1, F2, syn_status, .epred) |>
+  pivot_wider(
+    names_from = syn_status,
+    values_from = .epred
+  ) |>
+  mutate(
+    difference = Syn - NonSyn
+  ) |>
+  group_by(F1, F2) |>
+  summarise(
+    mean = mean(difference) |> round(2),
+    sd = sd(difference) |> round(2),
+    `95%` = paste0("[", paste(quantile2(difference, c(0.025, 0.975)) |> round(2), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(difference, c(0.1, 0.9)) |> round(2), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(difference, c(0.15, 0.85)) |> round(2), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(difference, c(0.2, 0.8)) |> round(2), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(difference, c(0.25, 0.75)) |> round(2), collapse = ", "), "]")
+  )|>
+  knitr::kable(
+    caption = "Posterior differences in expected u values between synesthetes and non-synesthetes",
+    col.names = c("F1", "F2", "Mean difference", "SD", "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+    align = "c"
+  )
+```
+
+![]()
+
+At 95% probability, given the 95% credible interval (CrI) of \[-1.62, 2.36\], the difference in predicted u values between synesthetes and non-synesthetes when F1 is 222 and F2 is 445 is between \[-1.62\] and \[2.36\]. This suggests that, for this F1 and F2 combination, synesthetes have predicted u values either -1.62 units lower or 2.36 units higher than non-synaesthetes. At 60% probability, given the 60% CrI of \[-0.43, 1.26\], the difference in predicted u values between synesthetes and non-synesthetes for this F1 and F2 combination is between \[-0.43\] and \[1.26\], meaning synesthetes have either the lower predicted u values or higher u values than non-synesthetes for this combination.
+
+We see that for u, a higher F2 while F1 is constant results in negative mean differences, so for higher vowels, synesthetes have larger differences with non-synesthetes. 
+
+We can continue to apply the same logic for the rest of the F1 and F2 combinations and to L and v. 
+
+\
+
+```{r}
+vowel_bm_v1_epred_3 |>
+  ungroup() |>
+  select(.draw, F1, F2, syn_status, .epred) |>
+  pivot_wider(
+    names_from = syn_status,
+    values_from = .epred
+  ) |>
+  mutate(
+    difference = Syn - NonSyn
+  ) |>
+  group_by(F1, F2) |>
+  summarise(
+    mean = mean(difference) |> round(2),
+    sd = sd(difference) |> round(2),
+    `95%` = paste0("[", paste(quantile2(difference, c(0.025, 0.975)) |> round(2), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(difference, c(0.1, 0.9)) |> round(2), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(difference, c(0.15, 0.85)) |> round(2), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(difference, c(0.2, 0.8)) |> round(2), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(difference, c(0.25, 0.75)) |> round(2), collapse = ", "), "]")
+  )|>
+  knitr::kable(
+    caption = "Posterior differences in expected v values between synesthetes and non-synesthetes",
+    col.names = c("F1", "F2", "Mean difference", "SD", "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+    align = "c"
+  )
+```
+
+```{r}
+vowel_bm_L1_epred_3 |>
+  ungroup() |>
+  select(.draw, F1, F2, syn_status, .epred) |>
+  pivot_wider(
+    names_from = syn_status,
+    values_from = .epred
+  ) |>
+  mutate(
+    difference = Syn - NonSyn
+  ) |>
+  group_by(F1, F2) |>
+  summarise(
+    mean = mean(difference) |> round(2),
+    sd = sd(difference) |> round(2),
+    `95%` = paste0("[", paste(quantile2(difference, c(0.025, 0.975)) |> round(2), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(difference, c(0.1, 0.9)) |> round(2), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(difference, c(0.15, 0.85)) |> round(2), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(difference, c(0.2, 0.8)) |> round(2), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(difference, c(0.25, 0.75)) |> round(2), collapse = ", "), "]")
+  )|>
+  knitr::kable(
+    caption = "Posterior differences in expected L values between synesthetes and non-synesthetes",
+    col.names = c("F1", "F2", "Mean difference", "SD", "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+    align = "c"
+  )
+```
+
+```{r}
+vowel_bm_u1_epred_3_tab <- vowel_bm_u1_epred_3 |>
+  group_by(F1, F2, syn_status) |>
+  summarise(
+    mean = mean(.epred),
+    sd = sd(.epred),
+    `95%` = paste0("[", paste(quantile2(.epred, c(0.025, 0.975)) |> round(2), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(.epred, c(0.1, 0.9)) |> round(2), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(.epred, c(0.15, 0.85)) |> round(2), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(.epred, c(0.2, 0.8)) |> round(2), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(.epred, c(0.25, 0.75)) |> round(2), collapse = ", "), "]")
+  )
+
+vowel_bm_u1_epred_3_tab |>
+  knitr::kable(
+    caption = "Expected u values by F1, F2 and synesthetic status",
+    col.names = c("F1", "F2", "Synesthetic status", "Mean", "SD",
+                  "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+    digits = 2,
+    align = "c"
+  )
+```
+
+The posterior expected u value for synesthetes when F1 was 222 and F2 was 445 was \[18.97\] (95% CrI: \[17.33, 20.58\]). For non-synesthetes hearing the same vowel category, the posterior expected u value was \[18.55\] (95% CrI: \[17.44, 19.65\]). We can see that the two categories of participants had similar results here.
+
+When F1 was 222 and F2 was 2365, the posterior expected u value for synesthetes was \[-1.82\] (95% CrI: \[-3.61, 0.05\]). For non-synesthetes, the posterior expected u value was \[0.56\] (95% CrI: \[-0.67, 1.86\]). Here, the results were slightly more different, though again we see the extremity of synesthetes: where non-synesthetes choose a fairly low u value, synesthetes choose lower, or greener.
+
+We can apply the same pattern of logic to other F1-F2 combinations and to L and v.
+
+\
+
+```{r}
+vowel_bm_v1_epred_3_tab <- vowel_bm_v1_epred_3 |>
+  group_by(F1, F2, syn_status) |>
+  summarise(
+    mean = mean(.epred),
+    sd = sd(.epred),
+    `95%` = paste0("[", paste(quantile2(.epred, c(0.025, 0.975)) |> round(2), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(.epred, c(0.1, 0.9)) |> round(2), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(.epred, c(0.15, 0.85)) |> round(2), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(.epred, c(0.2, 0.8)) |> round(2), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(.epred, c(0.25, 0.75)) |> round(2), collapse = ", "), "]")
+  )
+
+vowel_bm_v1_epred_3_tab |>
+  knitr::kable(
+    caption = "Expected v values by F1, F2 and synesthetic status",
+    col.names = c("F1", "F2", "Synesthetic status", "Mean", "SD",
+                  "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+    digits = 2,
+    align = "c"
+  )
+```
+
+```{r}
+vowel_bm_L1_epred_3_tab <- vowel_bm_u1_epred_3 |>
+  group_by(F1, F2, syn_status) |>
+  summarise(
+    mean = mean(.epred),
+    sd = sd(.epred),
+    `95%` = paste0("[", paste(quantile2(.epred, c(0.025, 0.975)) |> round(2), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(.epred, c(0.1, 0.9)) |> round(2), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(.epred, c(0.15, 0.85)) |> round(2), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(.epred, c(0.2, 0.8)) |> round(2), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(.epred, c(0.25, 0.75)) |> round(2), collapse = ", "), "]")
+  )
+
+vowel_bm_L1_epred_3_tab |>
+  knitr::kable(
+    caption = "Expected L values by F1, F2 and synesthetic status",
+    col.names = c("F1", "F2", "Synesthetic status", "Mean", "SD",
+                  "95% CrI", "80% CrI", "70% CrI", "60% CrI", "50% CrI"),
+    digits = 2,
+    align = "c"
+  )
+```
+
+```{r}
+vowel_bm_u1_draws |>
+  summarise(
+    mean = mean(`b_F1:syn_statusSyn`) |> round(3),
+    sd = sd(`b_F1:syn_statusSyn`) |> round(3),
+    `95%` = paste0("[", paste(quantile2(`b_F1:syn_statusSyn`, c(0.025, 0.975)) |> round(3), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(`b_F1:syn_statusSyn`, c(0.1, 0.9)) |> round(3), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(`b_F1:syn_statusSyn`, c(0.15, 0.85)) |> round(3), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(`b_F1:syn_statusSyn`, c(0.2, 0.8)) |> round(3), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(`b_F1:syn_statusSyn`, c(0.25, 0.75)) |> round(3), collapse = ", "), "]")
+  )
+```
+
+```{r}
+vowel_bm_v1_draws |>
+  summarise(
+    mean = mean(`b_F1:syn_statusSyn`) |> round(3),
+    sd = sd(`b_F1:syn_statusSyn`) |> round(3),
+    `95%` = paste0("[", paste(quantile2(`b_F1:syn_statusSyn`, c(0.025, 0.975)) |> round(3), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(`b_F1:syn_statusSyn`, c(0.1, 0.9)) |> round(3), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(`b_F1:syn_statusSyn`, c(0.15, 0.85)) |> round(3), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(`b_F1:syn_statusSyn`, c(0.2, 0.8)) |> round(3), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(`b_F1:syn_statusSyn`, c(0.25, 0.75)) |> round(3), collapse = ", "), "]")
+  )
+```
+
+```{r}
+vowel_bm_L1_draws |>
+  mutate(
+    F1_interaction = `b_F1_scaled:syn_statusSyn` /
+      sd(vowel_data_long$F1)
+  ) |>
+  summarise(
+    mean = mean(F1_interaction) |> round(5),
+    sd = sd(F1_interaction) |> round(5),
+    `95%` = paste0("[", paste(quantile2(F1_interaction, c(0.025, 0.975)) |> round(5), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(F1_interaction, c(0.1, 0.9)) |> round(5), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(F1_interaction, c(0.15, 0.85)) |> round(5), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(F1_interaction, c(0.2, 0.8)) |> round(5), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(F1_interaction, c(0.25, 0.75)) |> round(5), collapse = ", "), "]")
+  )
+```
+
+```{r}
+vowel_bm_u1_draws |>
+  summarise(
+    mean = mean(`b_F2:syn_statusSyn`) |> round(3),
+    sd = sd(`b_F2:syn_statusSyn`) |> round(3),
+    `95%` = paste0("[", paste(quantile2(`b_F2:syn_statusSyn`, c(0.025, 0.975)) |> round(3), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(`b_F2:syn_statusSyn`, c(0.1, 0.9)) |> round(3), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(`b_F2:syn_statusSyn`, c(0.15, 0.85)) |> round(3), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(`b_F2:syn_statusSyn`, c(0.2, 0.8)) |> round(3), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(`b_F2:syn_statusSyn`, c(0.25, 0.75)) |> round(3), collapse = ", "), "]")
+  )
+```
+
+```{r}
+vowel_bm_v1_draws |>
+  summarise(
+    mean = mean(`b_F2:syn_statusSyn`) |> round(3),
+    sd = sd(`b_F2:syn_statusSyn`) |> round(3),
+    `95%` = paste0("[", paste(quantile2(`b_F2:syn_statusSyn`, c(0.025, 0.975)) |> round(3), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(`b_F2:syn_statusSyn`, c(0.1, 0.9)) |> round(3), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(`b_F2:syn_statusSyn`, c(0.15, 0.85)) |> round(3), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(`b_F2:syn_statusSyn`, c(0.2, 0.8)) |> round(3), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(`b_F2:syn_statusSyn`, c(0.25, 0.75)) |> round(3), collapse = ", "), "]")
+  )
+```
+
+```{r}
+vowel_bm_L1_draws |>
+  mutate(
+    F2_interaction = `b_F2_scaled:syn_statusSyn` /
+      sd(vowel_data_long$F2)
+  ) |>
+  summarise(
+    mean = mean(F2_interaction) |> round(5),
+    sd = sd(F2_interaction) |> round(5),
+    `95%` = paste0("[", paste(quantile2(F2_interaction, c(0.025, 0.975)) |> round(5), collapse = ", "), "]"),
+    `80%` = paste0("[", paste(quantile2(F2_interaction, c(0.1, 0.9)) |> round(5), collapse = ", "), "]"),
+    `70%` = paste0("[", paste(quantile2(F2_interaction, c(0.15, 0.85)) |> round(5), collapse = ", "), "]"),
+    `60%` = paste0("[", paste(quantile2(F2_interaction, c(0.2, 0.8)) |> round(5), collapse = ", "), "]"),
+    `50%` = paste0("[", paste(quantile2(F2_interaction, c(0.25, 0.75)) |> round(5), collapse = ", "), "]")
+  )
+```
+
+## Discussion
+
+## Discussion
+
+Overall, the results suggest that colour–vowel associations differ between synesthetes and non-synesthetes, although these differences are not consistent across all vowel categories or colour dimensions. The clearest differences appear in the lightness (L) and blue–yellow (v) dimensions, whereas the results for the red–green (u) dimension are more uncertain. This suggests that synesthetic status may influence some aspects of colour–vowel associations more strongly than others.
+
+For the lightness dimension (L), synesthetes generally showed higher predicted values than non-synesthetes. For example, for /a/, the posterior expected L value was 0.61 for synesthetes and 0.60 for non-synesthetes. A similar difference was observed for /i/, with values of 0.72 and 0.67 respectively. This suggests that synesthetes tended to associate these vowels with lighter colours. However, the differences were not the same across all vowel categories. The interaction coefficients showed that the difference between the two groups was particularly more positive for /i/ and /ø/, whereas it was more negative for /ɑ/ and /ɔ/, relative to the reference vowel /a/. This suggests that the relationship between vowel category and colour lightness varies between synesthetes and non-synesthetes, rather than showing a uniform difference across all vowels.
+
+The results for the red–green dimension (u) were less conclusive. For /a/, the 95% credible interval for the difference between synesthetes and non-synesthetes included zero, meaning that the direction of the difference was uncertain. For /ɔ/, the credible interval also included zero. The posterior expected values nevertheless suggest some differences for individual vowels. For example, synesthetes had a higher predicted u value for /a/, but a lower predicted value for /i/ than non-synesthetes. This suggests that the direction of the group difference may depend on the vowel category. However, given the uncertainty in some of these estimates, these patterns should be interpreted cautiously.
+
+For the blue–yellow dimension (v), the differences between the groups were more noticeable. For both /a/ and /i/, synesthetes had higher posterior expected v values than non-synesthetes. For /a/, the predicted values were 16.04 for synesthetes and 9.25 for non-synesthetes, while for /i/ they were 36.51 and 27.53 respectively. The interaction coefficients also showed variation across vowel categories. In particular, /ø/ had a positive interaction coefficient, whereas /ɔ/ had a negative one, relative to /a/. These results suggest that the difference between synesthetes and non-synesthetes in the blue–yellow dimension depends on the vowel being heard.
+
+The models using F1 and F2 provide a complementary perspective by examining whether these differences are associated with the acoustic properties of vowels. The predicted differences in u varied across combinations of F1 and F2. For example, when F1 was 222 Hz and F2 was 445 Hz, the predicted u values were relatively similar between synesthetes and non-synesthetes (18.97 and 18.55 respectively). However, when F1 remained at 222 Hz and F2 increased to 2365 Hz, the predicted value for synesthetes was -1.82, compared with 0.56 for non-synesthetes. This suggests that the relationship between F2 and the red–green dimension may differ between the two groups. The posterior difference estimates also suggest that, as F2 increases while F1 remains constant, the difference in predicted u values tends to become more negative. However, this pattern should be interpreted cautiously, particularly where credible intervals include zero.
+
+Taken together, the vowel-category and acoustic models suggest that colour–vowel associations may differ between synesthetes and non-synesthetes, and that these differences depend on both the colour dimension and the properties of the vowel. The results do not indicate that synesthetes consistently choose lighter, greener, redder or more extreme colours. Instead, the direction and magnitude of the differences vary across vowels. This highlights the importance of examining individual colour dimensions and vowel categories rather than treating colour–vowel associations as a single, uniform phenomenon.
+
+There are also limitations to consider when interpreting these findings. First, the models do not include participant-level random effects, even though each participant contributed multiple observations. These observations may therefore not be independent, which could affect the uncertainty of the estimates. Second, the F1/F2 prediction grids contain combinations of acoustic values that may not correspond to actual vowel stimuli in the dataset. Predictions for these combinations should therefore be interpreted as model-based estimates rather than direct observations. Finally, the results describe associations between vowel sounds and colour choices, but do not establish why these associations occur or whether they are caused by synesthetic experience.
+
+## References 
+
+Asano, M., & Yokosawa, K. (2011). Synesthetic colors are elicited by sound quality in Japanese synesthetes. Consciousness and cognition, 20(4), 1816-1823.
+
+Asano, M., & Yokosawa, K. (2012). Synesthetic colors for Japanese late acquired graphemes. Consciousness and cognition, 21(2), 983-993.
+
+Cuskley, C., Dingemanse, M., Kirby, S., & Van Leeuwen, T. M. (2019). Cross-modal associations and synesthesia: Categorical perception and structure in vowel–color mappings in a large online sample. Behavior research methods, 51(4), 1651-1675.
+
+Dolscheid, S., Shayan, S., Majid, A., & Casasanto, D. (2013). The thickness of musical pitch: Psychophysical evidence for linguistic relativity. Psychological science, 24(5), 613-621.
+
+Heroka. (2016, February 12). [R- import CSV file, all data fall into one (the first) column](https://stackoverflow.com/questions/35360847/r-import-csv-file-all-data-fall-into-one-the-first-column) \[Online forum	post\]. Stack Overflow.[https://stackoverflow.com/questions/35360847/r-import-csv-file-all-data-fall-into-one-the-first	-column](https://stackoverflow.com/questions/35360847/r-import-csv-file-all-data-fall-into-one-the-first).\
+
+[Learn-r.org](http://learn-r.org/). (2026, October 28). dplyr Joins in R: A Complete Beginner’s Guide with Examples.Retrieved December 2, 2026, from [https://www.learn-r.org/dplyr tutorial/joins/.](https://www.learn-r.org/dplyr-tutorial/joins/)
+
+Simner, J., Ward, J., Lanz, M., Jansari, A., Noonan, K., Glover, L., & Oakley, D. A. (2005). Non-random associations of graphemes to colours in synaesthetic and non-synaestheticpopulations. Cognitive neuropsychology, 22(8), 1069-1085.
+
+Simner, J., Mulvenna, C., Sagiv, N., Tsakanikos, E., Witherby, S. A., Fraser, C., ... & Ward, J. (2006).	Synaesthesia: The prevalence of atypical cross-modal experiences. Perception, 35(8),1024-1033.
+
+Simner, J. (2007). Beyond perception: synaesthesia as a psycholinguistic phenomenon. Trends in	cognitive sciences, 11(1), 23-29.
+
+Stefano Coretta. 2026. Quantitative data analysis for linguists in R \[v2.5\]. https://stefanocoretta.github.io/qdal/.
+
+Moos, A., Smith, R., Miller, S. R., & Simmons, D. R. (2014). Cross-modal associations in synaesthesia: Vowel colours in the ear of the beholder. i-Perception, 5(2), 132-142.
+
+Styles, S. J., & Gawne, L. (2017). When does maluma/takete fail? Two key failures and a meta-analysis suggest that phonology and phonotactics matter. i-Perception, 8(4), 2041669517724807.
+
+\
+AI Use Claim: We used LLMs for certain parts of this re-analysis as suggested to us by our instructor; we state when this happens.
